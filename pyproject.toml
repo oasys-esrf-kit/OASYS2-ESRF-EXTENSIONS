@@ -87,18 +87,36 @@ include-package-data = true
 zip-safe = false
 
 [tool.setuptools.packages.find]
-exclude = ["*.tests", "*.tests.*", "tests.*", "tests"]
-# namespaces = false replicates the old find_packages() behaviour exactly.
-# Under pyproject.toml, setuptools DEFAULTS this to true (= find_namespace_packages),
-# which would sweep in non-package dirs such as .../icons.
-namespaces = false
+where = ["."]
+exclude = [
+    "*.tests",
+    "*.tests.*",
+    "tests.*",
+    "tests",
+]
 
 [tool.setuptools.package-data]
-"orangecontrib.esrf.oasys.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
-"orangecontrib.esrf.syned.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
+"orangecontrib.esrf.oasys.widgets.extension" = [
+    "icons/*.png", "icons/*.svg", "icons/*.ico", "icons/*.jpg", "icons/*.bmp",
+]
+"orangecontrib.esrf.syned.widgets.extension" = [
+    "icons/*.png", "icons/*.svg", "icons/*.ico", "icons/*.jpg", "icons/*.bmp",
+    "misc/*.png",
+]
 "orangecontrib.esrf.syned.widgets.legacy" = ["icons/dabam2d.png"]
-"orangecontrib.esrf.xoppy.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
-"orangecontrib.esrf.shadow4.widgets.extension" = ["icons/*.png", "icons/*.jpg", "miscellanea/*.txt"]
-"orangecontrib.esrf.wofry.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
-"orangecontrib.esrf.srw.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
+"orangecontrib.esrf.syned.data" = ["*.csv", "*.mat"]
+"orangecontrib.esrf.xoppy.widgets.extension" = [
+    "icons/*.png", "icons/*.svg", "icons/*.ico", "icons/*.jpg", "icons/*.bmp",
+]
+"orangecontrib.esrf.xoppy.data" = ["*.json", "*.txt"]
+"orangecontrib.esrf.shadow4.widgets.extension" = [
+    "icons/*.png", "icons/*.svg", "icons/*.ico", "icons/*.jpg", "icons/*.bmp",
+    "miscellanea/*.txt",
+]
+"orangecontrib.esrf.wofry.widgets.extension" = [
+    "icons/*.png", "icons/*.svg", "icons/*.ico", "icons/*.jpg", "icons/*.bmp",
+]
+"orangecontrib.esrf.srw.widgets.extension" = [
+    "icons/*.png", "icons/*.svg", "icons/*.ico", "icons/*.jpg", "icons/*.bmp",
+]
 "orangecontrib.esrf.dabam2d.widgets.extension" = ["icons/*.png", "icons/README.md"]
