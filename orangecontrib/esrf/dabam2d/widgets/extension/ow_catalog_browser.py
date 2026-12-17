@@ -57,7 +57,6 @@ def _build_date_label(catalog):
 class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Catalog Browser"
     id = "barc_dabam2d_catalog_browser"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_catalog_browser.OWDabam2DCatalogBrowser"]
     description = "Search DABAM2D and retrieve a published metrology profile"
     icon = "icons/server-storage.png"
     priority = 0.9
@@ -389,5 +388,4 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             self._show_error(error)
 
 
-REPLACES = OWDabam2DCatalogBrowser.replaces
 add_widget_parameters_to_module(__name__)

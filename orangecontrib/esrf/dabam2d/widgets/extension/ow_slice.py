@@ -27,7 +27,6 @@ from .._geometry import Dabam2DWindowGeometry
 class OWDabam2DSlice(Dabam2DWindowGeometry, OWWidget):
     name = "Slice"
     id = "barc_dabam2d_slice"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_slice.OWDabam2DSlice"]
     description = "Extract an interpolated 1D profile from a surface"
     icon = "icons/slice.png"
     priority = 2
@@ -181,5 +180,4 @@ def _legacy_surface(file_path):
     return None, None
 
 
-REPLACES = OWDabam2DSlice.replaces
 add_widget_parameters_to_module(__name__)

@@ -23,7 +23,6 @@ from .ow_surface_file_reader import METROLOGY_FILES, _SurfaceControls, _percenti
 class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Batch Loader"
     id = "barc_dabam2d_batch_loader"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_batch_loader.OWDabam2DBatchLoader"]
     description = "Read and apply the same adjustments to several metrology height maps"
     icon = "icons/batch-processing.png"
     priority = 1.1
@@ -180,5 +179,4 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         self._slopes_ready = True
 
 
-REPLACES = OWDabam2DBatchLoader.replaces
 add_widget_parameters_to_module(__name__)

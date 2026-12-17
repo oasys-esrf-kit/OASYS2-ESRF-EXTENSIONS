@@ -26,7 +26,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "OASYS2-ESRF-EXTENSIONS"
-version = "0.0.30"
+version = "0.0.31"
 description = "oasys2-esrf-extensions"
 readme = "README.md"
 
@@ -96,6 +96,7 @@ namespaces = false
 [tool.setuptools.package-data]
 "orangecontrib.esrf.oasys.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
 "orangecontrib.esrf.syned.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
+"orangecontrib.esrf.syned.widgets.legacy" = ["icons/dabam2d.png"]
 "orangecontrib.esrf.xoppy.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
 "orangecontrib.esrf.shadow4.widgets.extension" = ["icons/*.png", "icons/*.jpg", "miscellanea/*.txt"]
 "orangecontrib.esrf.wofry.widgets.extension" = ["icons/*.png", "icons/*.jpg"]

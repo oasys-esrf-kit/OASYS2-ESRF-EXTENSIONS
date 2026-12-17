@@ -35,7 +35,6 @@ from .ow_surface_file_reader import _SurfaceMap, _percentile_limits
 class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
     name = "Surface Filtering"
     id = "barc_dabam2d_surface_filtering"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_surface_filtering.OWDabam2DSurfaceFiltering"]
     description = "Analyze spatial frequencies and send a low-pass or high-pass surface"
     icon = "icons/sound-setting.png"
     priority = 1.6
@@ -335,5 +334,4 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
                 raise
 
 
-REPLACES = OWDabam2DSurfaceFiltering.replaces
 add_widget_parameters_to_module(__name__)

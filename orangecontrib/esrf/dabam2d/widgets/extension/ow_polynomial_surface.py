@@ -15,7 +15,6 @@ from ._surface_generator import SurfaceGenerator
 class OWDabam2DPolynomialSurface(SurfaceGenerator):
     name = "Polynomial Surface"
     id = "barc_dabam2d_polynomial_surface"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_polynomial_surface.OWDabam2DPolynomialSurface"]
     description = "Generate a surface from random or prescribed polynomial coefficients"
     icon = "icons/function.png"
     priority = 1.7
@@ -92,5 +91,4 @@ class OWDabam2DPolynomialSurface(SurfaceGenerator):
         viz.plot_polynomial_coefficients(surface, ax=self._figure.subplots())
 
 
-REPLACES = OWDabam2DPolynomialSurface.replaces
 add_widget_parameters_to_module(__name__)

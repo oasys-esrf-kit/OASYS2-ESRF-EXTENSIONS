@@ -219,7 +219,6 @@ class _SurfaceControls:
 class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Surface File Reader"
     id = "barc_dabam2d_surface_file_reader"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_surface_file_reader.OWDabam2DSurfaceFileReader"]
     description = "Read and adjust a single metrology height map"
     icon = "icons/raw.png"
     priority = 1
@@ -464,5 +463,4 @@ def _regular_image_axis(axis):
     )
 
 
-REPLACES = OWDabam2DSurfaceFileReader.replaces
 add_widget_parameters_to_module(__name__)

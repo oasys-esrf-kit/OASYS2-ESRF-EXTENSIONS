@@ -32,7 +32,6 @@ from .ow_surface_file_reader import _SurfaceMap, _percentile_limits
 class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
     name = "Surface Fitting"
     id = "barc_dabam2d_surface_fitting"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_surface_fitting.OWDabam2DSurfaceFitting"]
     description = "Fit a surface and send either the model or the residual"
     icon = "icons/terrain.png"
     priority = 1.5
@@ -327,5 +326,4 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
                 raise
 
 
-REPLACES = OWDabam2DSurfaceFitting.replaces
 add_widget_parameters_to_module(__name__)

@@ -30,7 +30,6 @@ HDF5_FILES = "HDF5 Files (*.h5 *.hdf5 *.hdf)"
 class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Profile Blender"
     id = "barc_dabam2d_profile_blender"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_profile_blender.OWDabam2DProfileBlender"]
     description = "Sum registered metrology height maps on a common grid"
     icon = "icons/blender.png"
     priority = 1.2
@@ -330,5 +329,4 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             self._show_error(error)
 
 
-REPLACES = OWDabam2DProfileBlender.replaces
 add_widget_parameters_to_module(__name__)

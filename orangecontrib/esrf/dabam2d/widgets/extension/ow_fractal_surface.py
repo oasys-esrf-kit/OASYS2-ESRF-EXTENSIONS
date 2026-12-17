@@ -11,7 +11,6 @@ from ._surface_generator import SurfaceGenerator
 class OWDabam2DFractalSurface(SurfaceGenerator):
     name = "Fractal Surface"
     id = "barc_dabam2d_fractal_surface"
-    replaces = ["orangecontrib.barc.dabam2d.widgets.extension.ow_fractal_surface.OWDabam2DFractalSurface"]
     description = "Generate random roughness with a prescribed RMS and radial PSD slope"
     icon = "icons/pattern.png"
     priority = 1.8
@@ -49,5 +48,4 @@ class OWDabam2DFractalSurface(SurfaceGenerator):
         viz.plot_psd_curve(spectral.psd_radial(surface), show_cumulative=True, ax=axes)
 
 
-REPLACES = OWDabam2DFractalSurface.replaces
 add_widget_parameters_to_module(__name__)
