@@ -30,8 +30,8 @@ version = "0.0.30"
 description = "oasys2-esrf-extensions"
 readme = "README.md"
 
-license = "MIT"
-license-files = ["LICENSE"]
+license = "MIT AND CECILL-2.1"
+license-files = ["LICENSE", "LICENSE-DABAM2D"]
 
 authors = [
     { name = "M Sanchez del Rio", email = "srio@esrf.eu" },
@@ -54,13 +54,15 @@ classifiers = [
 ]
 dependencies = [
     "oasys2>=0.0.61",
+    "OASYS2-SHADOW4>=0.0.44",
     "shadow4>=0.2.2",
     "pandas",
     "numba",
     "oasys-barc4ro>=2026.7.16",
     "barc4shadow>=2026.7.22",
-    "barc4beams>=2026.7.22",
+    "barc4beams>=2026.11.24",
     "radionuclide-emission-db>=0.4.5",
+    "dabam2d>=2026.12.17",
     # "accelerator-toolbox==0.6.1",  # in stand-by, gives problems in windows
 ]
 
@@ -78,6 +80,7 @@ ESRF = "orangecontrib.esrf"
 "ESRF Shadow4" = "orangecontrib.esrf.shadow4.widgets.extension"
 "ESRF Wofry" = "orangecontrib.esrf.wofry.widgets.extension"
 "ESRF SRW" = "orangecontrib.esrf.srw.widgets.extension"
+"DABAM2D" = "orangecontrib.esrf.dabam2d.widgets.extension"
 
 [tool.setuptools]
 include-package-data = true
@@ -97,3 +100,4 @@ namespaces = false
 "orangecontrib.esrf.shadow4.widgets.extension" = ["icons/*.png", "icons/*.jpg", "miscellanea/*.txt"]
 "orangecontrib.esrf.wofry.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
 "orangecontrib.esrf.srw.widgets.extension" = ["icons/*.png", "icons/*.jpg"]
+"orangecontrib.esrf.dabam2d.widgets.extension" = ["icons/*.png", "icons/README.md"]

@@ -3,6 +3,10 @@ OASYS2 extensions for the ESRF
 
 This repository contains extensions to Oasys developed at ESRF. 
 
+The DABAM2D tab and its tests were migrated from OASYS2-BARC-EXTENSIONS and
+retain their [CeCILL 2.1 license](LICENSE-DABAM2D). The other ESRF extension
+code is covered by the [MIT license](LICENSE).
+
 ## Install as user
 
 To install the add-on as user: 
