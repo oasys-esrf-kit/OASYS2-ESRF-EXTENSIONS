@@ -3,226 +3,37 @@
 from pathlib import Path
 
 import numpy
-from AnyQt.QtCore import Qt, QTimer
-from AnyQt.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QLabel, QMessageBox, QScrollArea, QSplitter, QVBoxLayout
-from matplotlib.figure import Figure
+from AnyQt.QtWidgets import QLabel, QMessageBox
 from orangewidget import gui
 from orangewidget.settings import Setting
 from orangewidget.widget import Output
 from silx.gui.colors import Colormap
-from silx.gui.plot import Plot2D
 
-from dabam2d import io, processing
+from dabam2d import io
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
-from oasys2.widget.gui import FigureCanvas3D
 from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessErrorsData
 from oasys2.widget.widget import OWWidget
-from orangecontrib.shadow4.util.python_script import PythonScript
+from orangecontrib.esrf.util.python_script import PythonScript
 
-from ...utils.surface_recipe import Operation, SurfaceRecipe
-from ...utils.surface_statistics import format_height_statistics
-from .._geometry import Dabam2DWindowGeometry
-from .._surface_export import export_tabs, save_and_send
-
-
-METROLOGY_FILES = (
-    "Metrology Files (*.h5 *.hdf5 *.hdf *.dat *.datx *.xyz *.txt "
-    "*.opd *.opdx *.OPD *.OPDX);;All Files (*)"
+from orangecontrib.esrf.dabam2d.utils.surface_controls import (
+    METROLOGY_FILES,
+    SurfaceControls,
+    add_surface_map_tab,
+    draw_surface_map,
+    percentile_limits,
+    size_sidebar,
+    surface_form,
 )
+from orangecontrib.esrf.dabam2d.utils.surface_export import (
+    choose_output_file, export_tabs, output_file, save_and_send, suggest_output_file,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import Operation, SurfaceRecipe
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
-class _SurfaceMap(Plot2D):
-    """Fit each new map after the tab has its visible plot dimensions."""
-
-    def __init__(self):
-        super().__init__()
-        self._fit_pending = False
-        self.setKeepDataAspectRatio(True)
-        self.getMaskAction().setVisible(False)
-        self.getRoiAction().setVisible(False)
-        self.getColorBarWidget().setVisible(True)
-
-    def fit_map(self):
-        self._fit_pending = True
-        if self.isVisible():
-            QTimer.singleShot(0, self._fit_if_visible)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if self._fit_pending:
-            QTimer.singleShot(0, self._fit_if_visible)
-
-    def _fit_if_visible(self):
-        if self._fit_pending and self.isVisible():
-            self._fit_pending = False
-            self.resetZoom()
-
-
-class _SurfaceControls:
-    """Shared sidebar controls and map presentation for surface widgets."""
-
-    CONTROL_AREA_WIDTH = 370
-    NUMBER_WIDTH = 90
-
-    def _size_sidebar(self):
-        self.controlArea.setMinimumWidth(self.CONTROL_AREA_WIDTH - 40)
-        # Reserve space on the sidebar container too. Otherwise Qt can
-        # clip the controls inside the scroll area when resizing the splitter.
-        sidebar = self.controlArea
-        while sidebar.parentWidget() is not None and sidebar.parentWidget() is not self:
-            if isinstance(sidebar, QScrollArea) or isinstance(sidebar.parentWidget(), QSplitter):
-                sidebar.setMinimumWidth(self.CONTROL_AREA_WIDTH)
-                break
-            sidebar = sidebar.parentWidget()
-
-    def _add_import_controls(self, form, callback):
-        origin = gui.comboBox(
-            None, self, "coordinate_origin",
-            items=["Preserve file coordinates", "Center X and Y"], callback=callback,
-        )
-        origin.setToolTip("Centering subtracts the mean of each coordinate axis.")
-        form.addRow("Coordinate origin", origin)
-        for setting, label in (("height_scale", "Height scaling"), ("axes_scale", "Coordinate scaling")):
-            field = oasysgui.widgetBox(None, orientation="horizontal")
-            self._number(field, setting, None, float, callback)
-            gui.rubber(field)
-            form.addRow(label, field)
-
-    def _add_adjustment_controls(self, parent=None):
-        adjustments = oasysgui.widgetBox(self.controlArea if parent is None else parent, "Basic Adjustments")
-        fill_row = oasysgui.widgetBox(adjustments, orientation="horizontal")
-        gui.checkBox(fill_row, self, "fill_nans", "Fill NaNs (radius in pixel)", callback=self._adjustments_changed)
-        gui.rubber(fill_row)
-        self._radius_edit = self._number(
-            fill_row, "fill_radius", None, int, self._adjustments_changed,
-        )
-        for setting, label in (
-            ("subtract_minimum", "Subtract minimum height"),
-            ("transpose", "Transpose"),
-            ("flip_x", "Flip X"),
-            ("flip_y", "Flip Y"),
-        ):
-            gui.checkBox(adjustments, self, setting, label, callback=self._adjustments_changed)
-        rotation_row = oasysgui.widgetBox(adjustments, orientation="horizontal")
-        gui.checkBox(rotation_row, self, "rotate", "Rotation (degrees)", callback=self._adjustments_changed)
-        gui.rubber(rotation_row)
-        self._rotation_edit = self._number(
-            rotation_row, "angle_deg", None, float, self._adjustments_changed,
-        )
-
-    def _preview_tab(self, label):
-        tab = oasysgui.createTabPage(self._tabs, label)
-        plot = _SurfaceMap()
-        tab.layout().addWidget(plot)
-        return tab, plot
-
-    @staticmethod
-    def _form(parent):
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
-        parent.layout().addLayout(form)
-        return form
-
-    def _number(self, parent, setting, label, value_type, callback):
-        return oasysgui.lineEdit(
-            parent, self, setting, label, valueType=value_type,
-            orientation="horizontal", callback=callback, controlWidth=self.NUMBER_WIDTH,
-        )
-
-    def _path_field(self, setting, callback, browse):
-        row = oasysgui.widgetBox(None, orientation="horizontal")
-        oasysgui.lineEdit(row, self, setting, callback=callback)
-        gui.button(row, self, "…", callback=browse, width=30, autoDefault=False)
-        return row
-
-    def _operations(self):
-        """Return the enabled library calls in widget order."""
-        if self.fill_nans:
-            yield processing.fill_missing_heights, {"radius": self.fill_radius}
-        if self.subtract_minimum:
-            yield processing.subtract_minimum_height, {}
-        if self.transpose:
-            yield processing.transpose_surface, {}
-        if self.flip_x:
-            yield processing.flip_surface, {"axis": "x"}
-        if self.flip_y:
-            yield processing.flip_surface, {"axis": "y"}
-        if self.rotate:
-            yield processing.rotate_surface, {"angle_deg": self.angle_deg}
-
-    @staticmethod
-    def _draw_map(plot, x, y, values, title, *, colormap=None):
-        # A silx image has a constant pitch on each axis. Keep the native
-        # scatter view for surfaces with nonuniform or singleton axes.
-        if _regular_image_axis(x) and _regular_image_axis(y):
-            dx = (x[-1] - x[0]) / (x.size - 1)
-            dy = (y[-1] - y[0]) / (y.size - 1)
-            plot.addImage(
-                values, origin=(x[0] - dx / 2, y[0] - dy / 2), scale=(dx, dy),
-                legend=title.split(" [", 1)[0], colormap=colormap,
-            )
-        else:
-            xx, yy = numpy.meshgrid(x, y, copy=False)
-            plot.addScatter(xx.ravel(), yy.ravel(), values.ravel(), legend=title.split(" [", 1)[0], colormap=colormap)
-        plot.setGraphXLabel("X [m]")
-        plot.setGraphYLabel("Y [m]")
-        plot.setGraphTitle(title)
-        plot.fit_map()
-
-    def _draw_slopes(self, surface):
-        try:
-            surface = processing.surface_gradients(surface)
-        except ValueError as error:
-            for plot in (self._x_slope, self._y_slope):
-                plot.setGraphTitle(str(error))
-            return
-
-        x_slope, y_slope = (surface[key] * 1e6 for key in ("dzdx", "dzdy"))
-        vmin, vmax = _percentile_limits(x_slope, y_slope)
-        for plot, values, title in (
-            (self._x_slope, x_slope, "X slope [µrad]"),
-            (self._y_slope, y_slope, "Y slope [µrad]"),
-        ):
-            colormap = Colormap(name="RdBu_r", vmin=vmin, vmax=vmax)
-            self._draw_map(plot, surface["x"], surface["y"], values, title, colormap=colormap)
-
-    def render_surface(self):
-        try:
-            surface = self._current_surface()
-            x, y, z = (surface[key] for key in ("x", "y", "z"))
-            dialog = QDialog(self)
-            dialog.setAttribute(Qt.WA_DeleteOnClose)
-            dialog.setWindowTitle("Surface Preview")
-            dialog.resize(740, 580)
-            layout = QVBoxLayout(dialog)
-            figure = Figure(figsize=(7, 5), layout="constrained")
-            axis = figure.add_subplot(projection="3d")
-            canvas = FigureCanvas3D(fig=figure, ax=axis, show_legend=False, show_buttons=False)
-            xx, yy = numpy.meshgrid(x, y, copy=False)
-            vmin, vmax = _percentile_limits(z)
-            colors = {"cmap": "viridis", "vmin": vmin, "vmax": vmax}
-            if min(z.shape) > 1:
-                axis.plot_surface(xx, yy, z, **colors)
-            else:
-                axis.scatter(xx.ravel(), yy.ravel(), z.ravel(), c=z.ravel(), **colors)
-            axis.set(xlabel="X [m]", ylabel="Y [m]", zlabel="Height [m]")
-            layout.addWidget(canvas)
-            buttons = QDialogButtonBox(QDialogButtonBox.Close, parent=dialog)
-            buttons.rejected.connect(dialog.close)
-            layout.addWidget(buttons)
-            dialog.show()
-        except Exception as error:
-            self._show_error(error)
-
-    def _show_error(self, error):
-        QMessageBox.critical(self, "DABAM2D", str(error))
-        if self.IS_DEVELOP:
-            raise error
-
-
-class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
+class OWDabam2DSurfaceFileReader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Surface File Reader"
     id = "dabam2d_surface_file_reader"
     description = "Read and adjust a single metrology height map"
@@ -255,12 +66,12 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._adjusted_surface = None
         self._slopes_ready = False
 
-        self._size_sidebar()
+        size_sidebar(self)
 
         self.tabs_control_area, settings, self._metadata = export_tabs(self.controlArea)
 
         input_box = oasysgui.widgetBox(settings, "Input")
-        input_form = self._form(input_box)
+        input_form = surface_form(input_box)
         input_form.addRow("File path", self._path_field("file_path", self._input_changed, self._select_input))
         self._add_import_controls(input_form, self._import_settings_changed)
         gui.button(input_box, self, "Load", callback=self.load_surface, autoDefault=False)
@@ -271,7 +82,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._render_button = gui.button(preview, self, "Preview Surface", callback=self.render_surface, autoDefault=False)
 
         output = oasysgui.widgetBox(settings, "Output")
-        self._form(output).addRow(
+        surface_form(output).addRow(
             "File path", self._path_field("output_path", self._update_script, self._select_output)
         )
         gui.checkBox(output, self, "fill_nan", "Replace NaNs with zero on export", callback=self._update_script)
@@ -283,9 +94,9 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         gui.rubber(settings)
 
         self._tabs = oasysgui.tabWidget(self.mainArea)
-        self._image_tab, self._image = self._preview_tab("Image")
-        self._x_slope_tab, self._x_slope = self._preview_tab("X slope (dz/dx)")
-        self._y_slope_tab, self._y_slope = self._preview_tab("Y slope (dz/dy)")
+        self._image_tab, self._image = add_surface_map_tab(self._tabs, "Image")
+        self._x_slope_tab, self._x_slope = add_surface_map_tab(self._tabs, "X slope (dz/dx)")
+        self._y_slope_tab, self._y_slope = add_surface_map_tab(self._tabs, "Y slope (dz/dy)")
 
         script_tab = oasysgui.createTabPage(self._tabs, "Python Script")
         self._script = PythonScript()
@@ -332,8 +143,8 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         try:
             surface = self._current_surface()
             height = surface["z"]
-            vmin, vmax = _percentile_limits(height)
-            self._draw_map(
+            vmin, vmax = percentile_limits(height)
+            draw_surface_map(
                 self._image, surface["x"], surface["y"], height, "Height [m]",
                 colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax),
             )
@@ -351,9 +162,9 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             self._script.set_code("# Load a metrology file to generate the script.\n")
             return
 
-        output = str(self._output_file().absolute()) if self.output_path.strip() else None
+        output = output_file(self.output_path)
         try:
-            recipe = self._recipe(output)
+            recipe = self._recipe(str(output) if output is not None else None)
         except ValueError as error:
             self._script.set_code(f"# DABAM2D metadata — {error}\n")
             return
@@ -425,17 +236,11 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._slopes_ready = True
 
     def _select_output(self):
-        start = self.output_path
-        if not start.strip() and self.file_path.strip():
-            source = Path(self.file_path).expanduser()
-            start = str(source.with_name(f"{source.stem}_dabam2d.h5"))
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save as DABAM2D", start, "HDF5 Files (*.h5 *.hdf5)",
-            options=QFileDialog.DontConfirmOverwrite,
-        )
+        source = Path(self.file_path).expanduser() if self.file_path.strip() else None
+        start = suggest_output_file(self.output_path, source, "dabam2d")
+        path = choose_output_file(self, start)
         if path:
-            self.output_path = path
-            self.output_path = str(self._output_file())
+            self.output_path = str(output_file(path))
             self._update_script()
 
     def save_surface(self):
@@ -444,39 +249,19 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             QMessageBox.information(self, "DABAM2D", "Click Load before saving.")
             return
         try:
-            if not self.output_path.strip():
+            destination = output_file(self.output_path)
+            if destination is None:
                 self._select_output()
-                if not self.output_path.strip():
+                destination = output_file(self.output_path)
+                if destination is None:
                     return
 
-            destination = self._output_file().absolute()
             self.output_path = str(destination)
-            if self.fill_nan:
-                surface = {**surface, "z": numpy.where(numpy.isnan(surface["z"]), 0.0, surface["z"])}
             recipe = self._recipe(self.output_path)
             self._script.set_code(recipe.python_script())
-            save_and_send(self, destination, surface, recipe=recipe)
+            save_and_send(self, destination, surface, recipe=recipe, fill_nan=self.fill_nan)
         except Exception as error:
             self._show_error(error)
-
-    def _output_file(self):
-        path = Path(self.output_path).expanduser()
-        return path if path.suffix else path.with_suffix(".h5")
-
-
-
-def _percentile_limits(*maps):
-    samples = numpy.concatenate([values[numpy.isfinite(values)] for values in maps])
-    if not samples.size:
-        return None, None
-    lower, upper = numpy.percentile(samples, (1, 99))
-    return lower, upper
-
-
-def _regular_image_axis(axis):
-    return axis.size > 1 and numpy.allclose(
-        numpy.diff(axis), (axis[-1] - axis[0]) / (axis.size - 1), rtol=1e-4, atol=0,
-    )
 
 
 add_widget_parameters_to_module(__name__)

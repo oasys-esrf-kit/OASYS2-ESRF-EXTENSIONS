@@ -7,7 +7,6 @@ from orangewidget.tests.base import WidgetTest
 
 from dabam2d import io, viz
 from oasys2.widget.util.widget_objects import OasysSurfaceData
-from orangecontrib.esrf.dabam2d.utils.surface_fitting import read_saved_surface
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_batch_loader import OWDabam2DBatchLoader
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_profile_blender import OWDabam2DProfileBlender
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_file_reader import OWDabam2DSurfaceFileReader
@@ -115,7 +114,7 @@ class ProfileBlenderTests(WidgetTest):
         np.testing.assert_array_equal(sent.xx, [0., 1.])
         np.testing.assert_array_equal(sent.yy, y)
         np.testing.assert_array_equal(sent.zz, expected)
-        np.testing.assert_array_equal(read_saved_surface(sent.surface_data_file)["z"], expected)
+        np.testing.assert_array_equal(io.read_height_profile(sent.surface_data_file, center=False)["z"], expected)
         self.assertIn("Δx = 1 m", blender._summary.text())
 
         blender.show()
@@ -137,12 +136,14 @@ class ProfileBlenderTests(WidgetTest):
             blender._invalidate()
             script = blender._script.get_code()
             self.assertIn(f"domain={domain!r}", script)
+            self.assertIn("io.read_height_profile(path, center=False)", script)
+            self.assertNotIn("h5py", script)
             namespace = {}
             with patch.object(viz, "plot_height_profile") as plot, patch.object(viz, "show") as show:
                 exec(script, namespace)
             plot.assert_called_once_with(namespace["blend"], aspect_ratio=False)
             show.assert_called_once_with()
-            saved = read_saved_surface(blender.output_path)
+            saved = io.read_height_profile(blender.output_path, center=False)
             for key, values in blender._blend().items():
                 np.testing.assert_array_equal(namespace["blend"][key], values)
                 if key in saved:

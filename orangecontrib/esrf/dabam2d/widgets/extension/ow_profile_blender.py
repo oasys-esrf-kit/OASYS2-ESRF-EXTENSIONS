@@ -1,6 +1,5 @@
 """Sum height maps from files and connected DABAM2D widgets."""
 
-from itertools import groupby
 from pathlib import Path
 
 from AnyQt.QtWidgets import QFileDialog, QLabel, QListWidget, QMessageBox
@@ -9,25 +8,33 @@ from orangewidget.settings import Setting
 from orangewidget.widget import Input, MultiInput, Output
 from silx.gui.colors import Colormap
 
+from dabam2d import io
 from dabam2d.processing import sum_profiles
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
 from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessErrorsData
 from oasys2.widget.widget import OWWidget
-from orangecontrib.shadow4.util.python_script import PythonScript
+from orangecontrib.esrf.util.python_script import PythonScript
 
-from ...utils.surface_fitting import read_saved_surface
-from ...utils.surface_recipe import metadata_script, profile_load_loop
-from ...utils.surface_statistics import format_height_statistics
-from .._geometry import Dabam2DWindowGeometry
-from .._surface_export import export_tabs, save_and_send
-from .ow_surface_file_reader import _SurfaceControls, _regular_image_axis, _percentile_limits
+from orangecontrib.esrf.dabam2d.utils.surface_blending import blend_script_problem, blending_script
+from orangecontrib.esrf.dabam2d.utils.surface_controls import (
+    SurfaceControls,
+    add_surface_map_tab,
+    draw_surface_map,
+    percentile_limits,
+    regular_image_axis,
+    size_sidebar,
+    surface_form,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_export import choose_output_file, export_tabs, output_file, save_and_send
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
 HDF5_FILES = "HDF5 Files (*.h5 *.hdf5 *.hdf)"
 
 
-class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
+class OWDabam2DProfileBlender(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Profile Blender"
     id = "dabam2d_profile_blender"
     description = "Sum registered metrology height maps on a common grid"
@@ -51,7 +58,7 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         super().__init__()
         self._batch = []
         self._surfaces = []
-        self._size_sidebar()
+        size_sidebar(self)
         self.tabs_control_area, settings, self._editor = export_tabs(self.controlArea)
 
         input_box = oasysgui.widgetBox(settings, "Input")
@@ -71,7 +78,7 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._preview = gui.button(preview, self, "Preview Blend", callback=self.preview_blend, autoDefault=False)
 
         output = oasysgui.widgetBox(settings, "Output")
-        self._form(output).addRow("File path", self._path_field("output_path", self._output_changed, self._select_output))
+        surface_form(output).addRow("File path", self._path_field("output_path", self._output_changed, self._select_output))
         self._save = gui.button(output, self, "Save and Send", callback=self.save_surface, autoDefault=False)
         self._summary = QLabel(settings)
         self._summary.setWordWrap(True)
@@ -79,9 +86,9 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         gui.rubber(settings)
 
         self._tabs = oasysgui.tabWidget(self.mainArea)
-        _, self._image = self._preview_tab("Image")
-        self._x_slope_tab, self._x_slope = self._preview_tab("X slope (dz/dx)")
-        self._y_slope_tab, self._y_slope = self._preview_tab("Y slope (dz/dy)")
+        _, self._image = add_surface_map_tab(self._tabs, "Image")
+        self._x_slope_tab, self._x_slope = add_surface_map_tab(self._tabs, "X slope (dz/dx)")
+        self._y_slope_tab, self._y_slope = add_surface_map_tab(self._tabs, "Y slope (dz/dy)")
         self._script_tab = oasysgui.createTabPage(self._tabs, "Python Script")
         self._script = PythonScript()
         self._editor.changed.connect(self._output_changed)
@@ -177,91 +184,31 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             self._draw_slopes(self._preview_surface)
             self._slopes_ready = True
 
-    @staticmethod
-    def _replay_settings(surface):
-        recipe = getattr(surface, "recipe", None)
-        if not surface.surface_data_file and recipe and recipe.source_path and not recipe.legacy:
-            return recipe.axes_scale, recipe.height_scale, recipe.operations, recipe.center
-        return None
-
     def _output_changed(self):
         self._script_dirty = True
         self._update_current_tab()
 
     def _update_script(self):
-        files = [str(Path(path).expanduser().absolute()) for path in self.file_paths]
-        connected = list(self._connected_surfaces())
-        if not (files or connected):
-            self._script.set_code("# Add files or connect surfaces to generate the blend script.\n")
+        problem = blend_script_problem(self.file_paths, self._batch, self._surfaces)
+        if problem is not None:
+            self._script.set_code(problem)
             return
-
-        if (any(surface is not None and not surface.surface_data_file for surface in self._surfaces)
-                or any(not surface.surface_data_file and self._replay_settings(surface) is None
-                       for surface in self._batch if surface is not None)):
-            self._script.set_code("# Use Save and Send on each connected surface to generate the blend script.\n")
-            return
-
         try:
             dabam = self._editor.record()
         except ValueError as error:
             self._script.set_code(f"# DABAM2D metadata — {error}\n")
             return
-        imports = ["from dabam2d import viz", "from dabam2d.processing import sum_profiles"]
-        if dabam is not None:
-            imports.append("from dabam2d.metadata import DabamMetadata")
-        lines = []
-        if files:
-            lines.append("profiles = []")
-            imports.insert(0, "import h5py")
-            lines.extend(("", "paths = [", *(f"    {path!r}," for path in files), "]"))
-            lines.extend((
-                "for path in paths:",
-                "    with h5py.File(path, 'r') as file:",
-                "        group = file['surface_file']",
-                "        profiles.append({key.lower(): group[key][()] for key in ('X', 'Y', 'Z')})",
-            ))
-
-        for settings, surfaces in groupby(connected, key=self._replay_settings):
-            if settings is not None:
-                if "from dabam2d import io, processing, viz" not in imports:
-                    imports[imports.index("from dabam2d import viz")] = "from dabam2d import io, processing, viz"
-                if lines:
-                    lines.append("")
-                paths = [surface.recipe.source_path for surface in surfaces]
-                axes_scale, height_scale, operations, center = settings
-                lines.extend(profile_load_loop(
-                    paths, axes_scale, height_scale, operations, center=center, initialize=not lines,
-                ))
-                continue
-
-            if not lines:
-                lines.append("profiles = []")
-            for surface in surfaces:
-                path = str(Path(surface.surface_data_file).expanduser().absolute())
-                if "import h5py" not in imports:
-                    imports.insert(0, "import h5py")
-                lines.extend((
-                    "",
-                    f"with h5py.File({path!r}, 'r') as file:",
-                    "    group = file['surface_file']",
-                    "    profiles.append({key.lower(): group[key][()] for key in ('X', 'Y', 'Z')})",
-                ))
-
-        lines.extend(("", f"blend = sum_profiles(profiles, domain={self._domain()!r})"))
-        lines.extend(metadata_script(dabam, target="blend"))
-        if self.output_path.strip():
-            if "from dabam2d import viz" in imports:
-                imports[imports.index("from dabam2d import viz")] = "from dabam2d import io, viz"
-            lines.extend(("", f"io.write_height_profile({str(self._output_file())!r}, blend, dabam=metadata, overwrite=True)"))
-        lines.extend(("", "viz.plot_height_profile(blend, aspect_ratio=False)", "viz.show()", ""))
-        self._script.set_code("\n".join([*imports, "", *lines]))
+        self._script.set_code(blending_script(
+            self.file_paths, self._batch, self._surfaces,
+            domain=self._domain(), output=output_file(self.output_path), dabam=dabam,
+        ))
 
     def _blend(self):
         profiles = []
         for path in self.file_paths:
             try:
-                profiles.append(read_saved_surface(Path(path).expanduser()))
-            except (OSError, KeyError) as error:
+                profiles.append(io.read_height_profile(Path(path).expanduser(), center=False))
+            except OSError as error:
                 raise ValueError(f"{path}: {error}") from error
         profiles.extend(
             {"x": surface.xx, "y": surface.yy, "z": surface.zz}
@@ -271,18 +218,18 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
 
     def _show_blend(self, surface):
         x, y, z = (surface[key] for key in ("x", "y", "z"))
-        vmin, vmax = _percentile_limits(z)
+        vmin, vmax = percentile_limits(z)
         self._slopes_ready = False
         for plot in (self._image, self._x_slope, self._y_slope):
             plot.clear()
             plot.setGraphTitle("")
-        self._draw_map(
+        draw_surface_map(
             self._image, x, y, z, "Height [m]",
             colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax),
         )
         pitches = [
             f"Δ{label} = {(axis[-1] - axis[0]) / (axis.size - 1):.6g} m"
-            if _regular_image_axis(axis) else f"Δ{label}: {'single sample' if axis.size == 1 else 'nonuniform'}"
+            if regular_image_axis(axis) else f"Δ{label}: {'single sample' if axis.size == 1 else 'nonuniform'}"
             for label, axis in (("x", x), ("y", y))
         ]
         self._summary.setText(
@@ -300,17 +247,10 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             self._show_error(error)
 
     def _select_output(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save as DABAM2D", self.output_path, HDF5_FILES,
-            options=QFileDialog.DontConfirmOverwrite,
-        )
+        path = choose_output_file(self, self.output_path, file_filter=HDF5_FILES)
         if path:
             self.output_path = path
             self._output_changed()
-
-    def _output_file(self):
-        path = Path(self.output_path).expanduser().absolute()
-        return path if path.suffix else path.with_suffix(".h5")
 
     def save_surface(self):
         surface = self._preview_surface
@@ -318,12 +258,13 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             QMessageBox.information(self, "DABAM2D", "Select or connect surfaces and click Preview Blend before saving.")
             return
         try:
-            if not self.output_path.strip():
+            destination = output_file(self.output_path)
+            if destination is None:
                 self._select_output()
-                if not self.output_path.strip():
+                destination = output_file(self.output_path)
+                if destination is None:
                     return
 
-            destination = self._output_file()
             self.output_path = str(destination)
             self._output_changed()
             save_and_send(self, destination, surface)

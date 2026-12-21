@@ -2,9 +2,11 @@
 
 from math import isfinite
 
+from dabam2d import spectral
 from dabam2d.processing import filter_surface
 
-from .surface_recipe import metadata_script
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import metadata_script, surface_write_line
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics, height_statistics
 
 FILTER_MODES = ("lowpass", "highpass")
 SURFACE_LABELS = ("Profile", "Low-Pass", "High-Pass")
@@ -12,7 +14,29 @@ SPECTRUM_COLORS = ("#475569", "#21918c", "#e77728")
 
 
 def filter_parameters(method, period_x_um, period_y_um, order):
-    """Translate the widget settings to filter_surface arguments in SI."""
+    """Translate widget settings into DABAM2D filter arguments.
+
+    Parameters
+    ----------
+    method : str
+        Lowercase filter method.
+    period_x_um : float
+        X cutoff period in micrometres.
+    period_y_um : float or None
+        Y cutoff period in micrometres. Use None to share the X cutoff.
+    order : int
+        Butterworth order or error-function transition width in bins.
+
+    Returns
+    -------
+    dict
+        Filter keyword arguments with cutoff periods in metres.
+
+    Raises
+    ------
+    ValueError
+        A cutoff is nonpositive or nonfinite, or a required order is below one.
+    """
     periods = (period_x_um,) if period_y_um is None else (period_x_um, period_y_um)
     if any(not isfinite(period) or period <= 0 for period in periods):
         raise ValueError("Cutoff periods must be positive and finite.")
@@ -27,10 +51,54 @@ def filter_parameters(method, period_x_um, period_y_um, order):
 
 
 def filter_surfaces(surface, arguments):
+    """Return the low-pass and high-pass surfaces in that order."""
     return tuple(filter_surface(surface, mode=mode, **arguments) for mode in FILTER_MODES)
 
 
+def calculate_filter(surface, arguments):
+    """Prepare filter results and numerical diagnostics for display.
+
+    Returns
+    -------
+    lowpass, highpass : dict
+        Filtered surfaces in the input units.
+    spectra, statistics : tuple
+        Radial PSDs and height statistics, each ordered as input, low-pass,
+        and high-pass. The height statistics are in nanometres.
+    summary : str
+        Formatted height statistics for the input surface.
+    """
+    lowpass, highpass = filter_surfaces(surface, arguments)
+    surfaces = (surface, lowpass, highpass)
+    spectra = tuple(spectral.psd_radial(result) for result in surfaces)
+    statistics = tuple(height_statistics(result["z"]) for result in surfaces)
+    summary = format_height_statistics(surface["z"])
+    return lowpass, highpass, spectra, statistics, summary
+
+
 def filtering_script(source, arguments, selected, output, fill_nan, *, dabam=None, center=True):
+    """Generate a standalone script that reproduces a filter run.
+
+    Parameters
+    ----------
+    source, output : str or pathlib.Path or None
+        Saved input and destination HDF5 paths. Skip writing if output is None.
+    arguments : dict
+        Filter keyword arguments, including cutoff periods in metres.
+    selected : {'lowpass', 'highpass'}
+        Surface to export.
+    fill_nan : bool
+        Replace missing heights with zero in the exported surface.
+    dabam : DabamMetadata or None, optional
+        Contributor metadata for the output.
+    center : bool, optional
+        Subtract the mean of each input coordinate axis when loading.
+
+    Returns
+    -------
+    str
+        Python script, or a comment if the input has no saved path.
+    """
     if source is None:
         return "# A standalone replay requires the upstream saved surface file.\n"
 
@@ -51,7 +119,7 @@ def filtering_script(source, arguments, selected, output, fill_nan, *, dabam=Non
         lines.append("surface = {**surface, 'z': np.where(np.isnan(surface['z']), 0.0, surface['z'])}")
     lines.extend(metadata_script(dabam))
     if output is not None:
-        lines.append(f"io.write_height_profile({str(output)!r}, surface, dabam=metadata, overwrite=True)")
+        lines.append(surface_write_line(output))
     lines += [
         "",
         "results = (profile, lowpass, highpass)",

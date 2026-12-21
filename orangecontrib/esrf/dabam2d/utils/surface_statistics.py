@@ -4,7 +4,19 @@ import numpy
 
 
 def height_statistics(heights):
-    """Return PV, P99–P1, and RMS about the mean in nanometres."""
+    """Summarize the finite height samples.
+
+    Parameters
+    ----------
+    heights : numpy.ndarray
+        Height samples in metres.
+
+    Returns
+    -------
+    tuple of float or None
+        PV, P99–P1, and RMS about the mean in nanometres, or None if no
+        finite samples are available.
+    """
     finite = heights[numpy.isfinite(heights)] * 1e9
     if not finite.size:
         return None

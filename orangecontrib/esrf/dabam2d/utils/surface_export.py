@@ -1,13 +1,44 @@
 """Common sidebar and HDF5 output for DABAM2D Save and Send widgets."""
 
-from AnyQt.QtWidgets import QMessageBox, QScrollArea
+from pathlib import Path
+
+import numpy
+from AnyQt.QtWidgets import QFileDialog, QMessageBox, QScrollArea
 
 from dabam2d import io
 from oasys2.widget import gui as oasysgui
 from oasys2.widget.util.widget_objects import OasysThicknessErrorsData
 
-from ..utils.surface_recipe import Dabam2DSurfaceData, SurfaceRecipe
-from ._metadata_editor import MetadataEditor
+from orangecontrib.esrf.dabam2d.utils.metadata_editor import MetadataEditor
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import Dabam2DSurfaceData, SurfaceRecipe
+
+
+UPSTREAM_OUTPUT_ERROR = "Choose a different output path to preserve the upstream input."
+
+
+def output_file(filename):
+    """Resolve the output path and add the default suffix when needed."""
+    if not filename.strip():
+        return None
+    path = Path(filename).expanduser().absolute()
+    return path if path.suffix else path.with_suffix(".h5")
+
+
+def choose_output_file(widget, start, *, title="Save as DABAM2D", file_filter="HDF5 Files (*.h5 *.hdf5)"):
+    path, _ = QFileDialog.getSaveFileName(
+        widget, title, start, file_filter, options=QFileDialog.DontConfirmOverwrite,
+    )
+    return path
+
+
+def suggest_output_file(filename, source, suffix):
+    if not filename.strip() and source is not None:
+        return str(source.with_name(f"{source.stem}_{suffix}.h5"))
+    return filename
+
+
+def overwrites_source(destination, source):
+    return destination is not None and source is not None and destination.resolve() == source.resolve()
 
 
 def export_tabs(control_area):
@@ -24,20 +55,13 @@ def export_tabs(control_area):
     return tabs, settings, editor
 
 
-def input_metadata(data, path):
-    """Prefer the signal record, including deliberate removal of metadata."""
-    if hasattr(data, "dabam"):
-        return data.dabam
-    if path is not None and path.is_file() and path.suffix.lower() in (".h5", ".hdf5", ".hdf"):
-        return io.read_height_profile(path, center=False)["dabam"]
-    return None
-
-
-def save_and_send(widget, destination, surface, *, recipe=None):
+def save_and_send(widget, destination, surface, *, recipe=None, fill_nan=False):
     """Use one validated contributor record for the file and both output signals."""
     path = str(destination)
     if recipe is None:
         recipe = SurfaceRecipe(source_path=path, legacy=True, dabam=widget._editor.record())
+    if fill_nan:
+        surface = {**surface, "z": numpy.where(numpy.isnan(surface["z"]), 0.0, surface["z"])}
     try:
         io.write_height_profile(destination, surface, dabam=recipe.dabam, overwrite=False)
     except FileExistsError:
