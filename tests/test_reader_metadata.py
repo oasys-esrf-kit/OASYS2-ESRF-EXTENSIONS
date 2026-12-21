@@ -73,7 +73,15 @@ class ReaderMetadataTests(WidgetTest):
         self.load("source.h5")
         self.fields["SCAN_DATE"].setText("2026-02-31")
         self.fields["RM"].setText("nan")
-        self.assertIsNone(self.form.record())
+        with self.assertRaisesRegex(ValueError, "RM, SCAN_DATE"):
+            self.form.record()
+        self.assertNotIn("write_height_profile", self.w._script.get_code())
+        with patch.object(self.w, "_show_error") as show_error:
+            self.w.save_surface()
+        show_error.assert_called_once()
+        self.assertIn("Correct or clear these fields before saving.", str(show_error.call_args.args[0]))
+        self.assertFalse(Path(self.w.output_path).exists())
+
         self.fields["DATA_ORIGIN"].setCurrentText("synthetic")
         with self.assertRaisesRegex(ValueError, "RM"):
             self.form.record()

@@ -103,14 +103,11 @@ class MetadataEditor(QWidget):
             else:
                 values[key] = value
 
-        record = DabamMetadata(**values)
         if errors:
             self.notice.show()
             message = "Check " + ", ".join(errors) + "."
-            if record.is_empty():
-                self.notice.setText(message + " No valid metadata to export.")
-                return None
             self.notice.setText(message)
             raise ValueError(message + " Correct or clear these fields before saving.")
         self.notice.hide()
+        record = DabamMetadata(**values)
         return None if record.is_empty() else record
