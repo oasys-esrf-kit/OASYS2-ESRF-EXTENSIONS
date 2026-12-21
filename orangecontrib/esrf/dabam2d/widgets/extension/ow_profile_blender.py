@@ -3,7 +3,7 @@
 from itertools import groupby
 from pathlib import Path
 
-from AnyQt.QtWidgets import QFileDialog, QLabel, QListWidget
+from AnyQt.QtWidgets import QFileDialog, QLabel, QListWidget, QMessageBox
 from orangewidget import gui
 from orangewidget.settings import Setting
 from orangewidget.widget import Input, MultiInput, Output
@@ -142,7 +142,6 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._sources.setCurrentRow(min(row, count - 1))
         self._source_selected(self._sources.currentRow())
         self._preview.setEnabled(bool(count))
-        self._save.setEnabled(bool(count))
         self._invalidate()
 
     def _add_source(self, label, path):
@@ -270,7 +269,6 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
     def _show_blend(self, surface):
         x, y, z = (surface[key] for key in ("x", "y", "z"))
         vmin, vmax = _percentile_limits(z)
-        self._preview_surface = surface
         self._slopes_ready = False
         for plot in (self._image, self._x_slope, self._y_slope):
             plot.clear()
@@ -288,12 +286,14 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             f"{x.size} × {y.size} samples\n{' · '.join(pitches)}\n{format_height_statistics(z)}"
         )
 
+        self._preview_surface = surface
         self._update_current_tab()
 
     def preview_blend(self):
         try:
             self._show_blend(self._blend())
         except (OSError, TypeError, ValueError) as error:
+            self._invalidate()
             self._show_error(error)
 
     def _select_output(self):
@@ -310,9 +310,11 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         return path if path.suffix else path.with_suffix(".h5")
 
     def save_surface(self):
+        surface = self._preview_surface
+        if surface is None:
+            QMessageBox.information(self, "DABAM2D", "Select or connect surfaces and click Preview Blend before saving.")
+            return
         try:
-            surface = self._blend()
-            self._show_blend(surface)
             if not self.output_path.strip():
                 self._select_output()
                 if not self.output_path.strip():

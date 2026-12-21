@@ -24,9 +24,17 @@ from orangecontrib.shadow4.util.python_script import PythonScript
 from ...utils.surface_fitting import fit_statistics, fit_surfaces, fitting_script, parse_modes, read_saved_surface
 from ...utils.surface_statistics import format_height_statistics
 from .._geometry import Dabam2DWindowGeometry
+from .._surface_calculation import SurfaceCalculation
 from .._surface_export import export_tabs, input_metadata, save_and_send
 from . import ow_surface_file_reader
 from .ow_surface_file_reader import _SurfaceMap, _percentile_limits
+
+
+def _calculate_fit(surface, function, arguments):
+    fit, residual = fit_surfaces(surface, function, arguments)
+    statistics = fit_statistics(surface, fit, residual)
+    summary = format_height_statistics(surface["z"])
+    return fit, residual, function == "fit_polynomial", statistics, summary
 
 
 class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
@@ -60,6 +68,8 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
         self._surface = None
         self._source_path = None
         self._fitted = None
+        self._calculation = SurfaceCalculation(self)
+        self._calculation.finished.connect(self._fit_finished)
 
         self.controlArea.setMinimumWidth(self.CONTROL_AREA_WIDTH - 40)
         sidebar = self.controlArea
@@ -194,6 +204,7 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
         return "fit_polynomial", {"basis": self.BASES[self.method - 2], "modes": parse_modes(self.modes_text)}
 
     def _settings_changed(self):
+        self._calculation.invalidate()
         self._direction_box.setVisible(self.method == 0)
         self._modes_box.setVisible(self.method >= 2)
         self._tabs.setTabVisible(self._coefficient_index, self.method >= 2)
@@ -231,8 +242,7 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
                     self._source_path, function, arguments, ("fit", "residual")[self.output_kind],
                     output, self.fill_nan, dabam=dabam, center=False,
                 ))
-        self._fit_button.setEnabled(enabled)
-        self._save_button.setEnabled(enabled)
+        self._fit_button.setEnabled(enabled and not self._calculation.running)
 
     @staticmethod
     def _draw_map(plot, surface, label):
@@ -246,24 +256,8 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
         plot.setGraphXLabel("X [mm]")
         plot.setGraphYLabel("Y [mm]")
 
-    def _current_fit(self):
-        if self._surface is None:
-            raise ValueError("Connect a surface first.")
-        if self._fitted is None:
-            function, arguments = self._parameters()
-            fit, residual = fit_surfaces(self._surface, function, arguments)
-            for plot, surface, label in zip(self._maps[1:], (fit, residual), ("Fit", "Residual")):
-                self._draw_map(plot, surface, label)
-            if function == "fit_polynomial":
-                self._figure.clear()
-                viz.plot_polynomial_coefficients(fit, ax=self._figure.subplots())
-                self._canvas.draw_idle()
-            self._show_results(fit, residual, function == "fit_polynomial")
-            self._fitted = fit, residual
-        return self._fitted
-
-    def _show_results(self, fit, residual, polynomial):
-        count, finite, rows = fit_statistics(self._surface, fit, residual)
+    def _show_results(self, fit, polynomial, statistics, summary):
+        count, finite, rows = statistics
         percentage = 100 * count / finite if finite else 0
         lines = [f"Fit coverage: {count:,} / {finite:,} finite input pixels ({percentage:.1f}%)", ""]
         if rows:
@@ -282,14 +276,47 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
             for mode, pair, coefficient in zip(meta["modes"], pairs, meta["coefficients"]):
                 lines.append(f"{mode:>6}  {str(pair):<16}{coefficient * 1e9:>20.6g}")
         self._results.setPlainText("\n".join(lines))
-        self._summary.setText(f"{lines[0]}\n{format_height_statistics(self._surface['z'])}")
+        self._summary.setText(f"{lines[0]}\n{summary}")
 
     def fit_surface(self):
-        try:
-            self._current_fit()
+        if self._calculation.running:
+            return
+        if self._fitted is not None:
             self._tabs.setCurrentIndex(1)
-        except (ValueError, TypeError, numpy.linalg.LinAlgError, RuntimeError) as error:
+            return
+        try:
+            if self._surface is None:
+                raise ValueError("Connect a surface first.")
+            function, arguments = self._parameters()
+            self._calculation.start(_calculate_fit, self._surface, function, arguments)
+        except (ValueError, TypeError, RuntimeError) as error:
             self._summary.setText(str(error))
+            return
+        self._fit_button.setEnabled(False)
+        self.setStatusMessage("Fitting surface…")
+
+    def _fit_finished(self, future):
+        self.setStatusMessage("")
+        self._update_script()
+        if future is None:
+            return
+        try:
+            fit, residual, polynomial, statistics, summary = future.result()
+            for plot, surface, label in zip(self._maps[1:], (fit, residual), ("Fit", "Residual")):
+                self._draw_map(plot, surface, label)
+            if polynomial:
+                self._figure.clear()
+                viz.plot_polynomial_coefficients(fit, ax=self._figure.subplots())
+                self._canvas.draw_idle()
+            self._show_results(fit, polynomial, statistics, summary)
+            self._fitted = fit, residual
+            self._tabs.setCurrentIndex(1)
+        except Exception as error:
+            self._summary.setText(str(error) or "Fitting failed.")
+
+    def onDeleteWidget(self):
+        self._calculation.shutdown()
+        super().onDeleteWidget()
 
     def _select_output(self):
         start = self.output_path
@@ -306,8 +333,14 @@ class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
             self._update_script()
 
     def save_surface(self):
+        if self._calculation.running:
+            QMessageBox.information(self, "DABAM2D", "Wait for the fit to finish before saving.")
+            return
+        if self._fitted is None:
+            QMessageBox.information(self, "DABAM2D", "Connect a surface and click Fit before saving.")
+            return
         try:
-            surface = self._current_fit()[self.output_kind]
+            surface = self._fitted[self.output_kind]
             if self._output_file() is None:
                 self._select_output()
             destination = self._output_file()

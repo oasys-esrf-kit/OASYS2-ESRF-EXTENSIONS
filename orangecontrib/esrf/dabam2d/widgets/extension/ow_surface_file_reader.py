@@ -319,7 +319,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             plot.setGraphTitle("")
         if self._loaded_surface is None:
             self._summary.setText("No surface loaded")
-            self._set_preview_actions(False)
+            self._render_button.setEnabled(False)
             return
 
         try:
@@ -331,16 +331,13 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
                 colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax),
             )
         except Exception as error:
+            self._adjusted_surface = None
             self._summary.setText("Preview unavailable")
-            self._set_preview_actions(False)
+            self._render_button.setEnabled(False)
             self._show_error(error)
         else:
-            self._set_preview_actions(True)
+            self._render_button.setEnabled(True)
             self._update_slope_previews()
-
-    def _set_preview_actions(self, enabled):
-        self._render_button.setEnabled(enabled)
-        self._save_button.setEnabled(enabled)
 
     def _update_script(self):
         if self._loaded_surface is None:
@@ -433,8 +430,11 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             self._update_script()
 
     def save_surface(self):
+        surface = self._adjusted_surface
+        if surface is None:
+            QMessageBox.information(self, "DABAM2D", "Click Load before saving.")
+            return
         try:
-            surface = self._current_surface()
             if not self.output_path.strip():
                 self._select_output()
                 if not self.output_path.strip():

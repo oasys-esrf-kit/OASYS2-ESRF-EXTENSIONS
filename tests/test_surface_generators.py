@@ -17,7 +17,7 @@ class SurfaceGeneratorTests(WidgetTest):
             size_x_mm=0.4, size_y_mm=0.25, pixel_um=10.0, seed=45, **settings,
         ))
         self.assertIsNone(widget._surface)
-        self.assertFalse(widget._save_button.isEnabled())
+        self.assertFalse(widget._preview_button.isEnabled())
         self.assertIn("41 × 26", widget._grid_label.text())
         return widget
 
@@ -47,7 +47,9 @@ class SurfaceGeneratorTests(WidgetTest):
                 self.check_script(widget)
                 widget.seed += 1
                 widget._changed()
-                self.assertFalse(widget._save_button.isEnabled())
+                with patch.object(QMessageBox, "information") as message:
+                    widget._save_button.click()
+                message.assert_called_once_with(widget, "DABAM2D", "Click Generate before saving.")
                 widget.generate()
                 self.assertFalse(np.array_equal(original, widget._surface["z"]))
 
@@ -83,9 +85,9 @@ class SurfaceGeneratorTests(WidgetTest):
         with patch.object(widget, "_show_error") as error:
             widget.generate()
             error.assert_called_once()
-            self.assertFalse(widget._save_button.isEnabled())
+            self.assertIsNone(widget._surface)
         widget = self.make_generator(OWDabam2DFractalSurface, rolloff=-1)
         with patch.object(widget, "_show_error") as error:
             widget.generate()
             error.assert_called_once()
-            self.assertFalse(widget._save_button.isEnabled())
+            self.assertIsNone(widget._surface)

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import numpy as np
-from AnyQt.QtWidgets import QFileDialog, QLabel
+from AnyQt.QtWidgets import QFileDialog, QLabel, QMessageBox
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from orangewidget import gui
@@ -90,7 +90,6 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
             self._grid_label.setText("Invalid grid")
         self.setStatusMessage("")
         self._surface = None
-        self._save_button.setEnabled(False)
         self._preview_button.setEnabled(False)
         self._summary.setText("Click Generate to preview the surface.")
         for plot in (self._image, self._x_slope, self._y_slope):
@@ -115,7 +114,6 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
             self._surface = surface
             self._lines = lines
             self._update_script()
-            self._save_button.setEnabled(True)
             self._preview_button.setEnabled(True)
         except Exception as error:
             self._changed()
@@ -161,14 +159,16 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
             self._update_script()
 
     def save_surface(self):
+        if self._surface is None:
+            QMessageBox.information(self, "DABAM2D", "Click Generate before saving.")
+            return
         try:
-            surface = self._current_surface()
             if self._output_file() is None:
                 self._select_output()
             destination = self._output_file()
             if destination is None:
                 return
-            if not save_and_send(self, destination, surface):
+            if not save_and_send(self, destination, self._surface):
                 return
             self._update_script()
         except Exception as error:

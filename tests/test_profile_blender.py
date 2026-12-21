@@ -64,6 +64,7 @@ class ProfileBlenderTests(WidgetTest):
         ):
             blender._select_files()
         blender.output_path = str(self.directory / "sum.h5")
+        blender.preview_blend()
         blender._save.click()
         sent = self.get_output(blender.Outputs.surface_data, widget=blender)
         expected = 4 * z[:, 1::-1] + 2 + 20 + 3

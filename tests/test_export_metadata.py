@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
-from AnyQt.QtWidgets import QPushButton
+from AnyQt.QtWidgets import QMessageBox, QPushButton
 from orangewidget.tests.base import WidgetTest
 
 from dabam2d import io, viz
@@ -64,6 +64,8 @@ class MetadataExportTests(WidgetTest):
         self.assertEqual(fit._editor.record(), record)
         fit._editor.fields["FACILITY"].clear()
         edited = DabamMetadata(OPTIC="mirror", DATA_ORIGIN="experimental")
+        fit.fit_surface()
+        self.process_events(until=lambda: not fit._calculation.running)
         output = self.export_and_replay(fit, edited)
         self.assertEqual(io.read_height_profile(source)["dabam"], record)
 
@@ -71,6 +73,8 @@ class MetadataExportTests(WidgetTest):
         self.send_signal(filt.Inputs.surface_data, output, widget=filt)
         self.assertEqual(filt._editor.record(), edited)
         filt._editor.set_record(None)
+        filt.filter_surface()
+        self.process_events(until=lambda: not filt._calculation.running)
         self.export_and_replay(filt, None)
         self.assertEqual(output.dabam, edited)
         for widget in (fit, filt):
@@ -91,6 +95,7 @@ class MetadataExportTests(WidgetTest):
             self.assertIsNone(blend._editor.record())
         record = DabamMetadata(DATA_ORIGIN="hybrid", USER_REFERENCE="New blend")
         blend._editor.set_record(record)
+        blend.preview_blend()
         self.export_and_replay(blend, record)
 
     def test_blend_preserves_metadata_until_explicitly_cleared(self):
@@ -106,7 +111,9 @@ class MetadataExportTests(WidgetTest):
 
         self.send_signal(signal, None, 1, widget=blend)
         self.send_signal(signal, None, 2, widget=blend)
-        self.assertFalse(blend._save.isEnabled())
+        with patch.object(QMessageBox, "information") as message:
+            blend._save.click()
+        message.assert_called_once()
         self.assertEqual(blend._editor.record(), DabamMetadata(SUBSTRATE="Si"))
 
         self.send_signal(signal, surface, 1, widget=blend)

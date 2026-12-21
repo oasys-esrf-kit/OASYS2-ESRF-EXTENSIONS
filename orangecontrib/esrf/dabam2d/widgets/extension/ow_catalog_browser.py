@@ -9,7 +9,7 @@ from AnyQt.QtCore import Qt
 from AnyQt.QtGui import QFontDatabase, QFontMetrics
 from AnyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout, QLabel,
-    QLineEdit, QRadioButton, QTableWidget, QTableWidgetItem, QPlainTextEdit,
+    QLineEdit, QMessageBox, QRadioButton, QTableWidget, QTableWidgetItem, QPlainTextEdit,
 )
 from orangewidget import gui
 from orangewidget.settings import Setting
@@ -315,7 +315,6 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             self.Outputs.surface_data.send(None)
             self.Outputs.thickness_errors_data.send(None)
         self._profile = None
-        self._save.setEnabled(False)
         self._summary.clear()
         for plot in (self._image, self._x_slope, self._y_slope):
             plot.clear()
@@ -339,7 +338,6 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         if self.automatic_name:
             self.output_path = self._entry["path"]
         self._profile = profile
-        self._save.setEnabled(True)
         self._tabs.setCurrentWidget(self._image_tab)
         self._update_script()
 
@@ -369,6 +367,7 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
 
     def save_surface(self):
         if self._profile is None:
+            QMessageBox.information(self, "DABAM2D", "Select a catalog entry and click Retrieve Profile before saving.")
             return
         if not self.output_path.strip():
             self._choose_output()
