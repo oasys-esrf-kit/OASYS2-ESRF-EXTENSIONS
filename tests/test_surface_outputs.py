@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
+from AnyQt.QtWidgets import QMessageBox
 from orangewidget.tests.base import WidgetTest
 
 from dabam2d import io
@@ -26,11 +27,30 @@ class SurfaceOutputTests(WidgetTest):
             reader.file_path = str(source)
             reader.load_surface()
             original = self.check_outputs(reader, Path(directory) / "reader.h5")
-            for cls in (OWDabam2DProfileBlender, OWDabam2DSurfaceFitting, OWDabam2DSurfaceFiltering):
+            for cls, prepare in (
+                (OWDabam2DProfileBlender, "preview_blend"),
+                (OWDabam2DSurfaceFitting, "fit_surface"),
+                (OWDabam2DSurfaceFiltering, "filter_surface"),
+            ):
                 with self.subTest(widget=cls.name):
                     widget = self.create_widget(cls)
                     self.send_signal(widget.Inputs.surface_data, original, widget=widget)
-                    self.check_outputs(widget, Path(directory) / (cls.name + ".h5"))
+                    path = Path(directory) / (cls.name + ".h5")
+                    widget.output_path = str(path)
+                    with patch.object(QMessageBox, "information") as message:
+                        widget.save_surface()
+                    message.assert_called_once()
+                    self.assertFalse(path.exists())
+                    self.assertIsNone(self.get_output(widget.Outputs.surface_data, widget=widget))
+                    getattr(widget, prepare)()
+                    calculation = getattr(widget, "_calculation", None)
+                    if calculation is None:
+                        calculation, compute = widget, "_blend"
+                    else:
+                        compute = "start"
+                        self.process_events(until=lambda: not calculation.running)
+                    with patch.object(calculation, compute, side_effect=AssertionError("Save called the calculation")):
+                        self.check_outputs(widget, path)
                     self.send_signal(widget.Inputs.surface_data, None, widget=widget)
 
     def check_outputs(self, widget, path):

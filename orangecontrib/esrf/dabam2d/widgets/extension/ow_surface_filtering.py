@@ -27,14 +27,24 @@ from ...utils.surface_filtering import (
 from ...utils.surface_fitting import read_saved_surface
 from ...utils.surface_statistics import format_height_statistics, height_statistics
 from .._geometry import Dabam2DWindowGeometry
+from .._surface_calculation import SurfaceCalculation
 from .._surface_export import export_tabs, input_metadata, save_and_send
 from . import ow_surface_file_reader
 from .ow_surface_file_reader import _SurfaceMap, _percentile_limits
 
 
+def _calculate_filter(surface, arguments):
+    lowpass, highpass = filter_surfaces(surface, arguments)
+    surfaces = (surface, lowpass, highpass)
+    spectra = tuple(spectral.psd_radial(result) for result in surfaces)
+    statistics = tuple(height_statistics(result["z"]) for result in surfaces)
+    summary = format_height_statistics(surface["z"])
+    return lowpass, highpass, spectra, statistics, summary
+
+
 class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
     name = "Surface Filtering"
-    id = "barc_dabam2d_surface_filtering"
+    id = "dabam2d_surface_filtering"
     description = "Analyze spatial frequencies and send a low-pass or high-pass surface"
     icon = "icons/sound-setting.png"
     priority = 1.6
@@ -72,6 +82,8 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         self._surface = None
         self._source_path = None
         self._filtered = None
+        self._calculation = SurfaceCalculation(self)
+        self._calculation.finished.connect(self._filter_finished)
 
         self.controlArea.setMinimumWidth(self.CONTROL_AREA_WIDTH - 40)
         sidebar = self.controlArea
@@ -211,6 +223,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         )
 
     def _settings_changed(self):
+        self._calculation.invalidate()
         self._y_box.setVisible(self.separate_y)
         method = self.METHODS[self.method]
         self._order_box.setVisible(method in ("Butterworth", "Erf"))
@@ -249,8 +262,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
                     self._source_path, arguments, FILTER_MODES[self.output_kind],
                     output, self.fill_nan, dabam=dabam, center=False,
                 ))
-        self._filter_button.setEnabled(enabled)
-        self._save_button.setEnabled(enabled)
+        self._filter_button.setEnabled(enabled and not self._calculation.running)
 
     @staticmethod
     def _draw_map(plot, surface, label):
@@ -264,40 +276,53 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         plot.setGraphXLabel("X [mm]")
         plot.setGraphYLabel("Y [mm]")
 
-    def _current_filter(self):
-        if self._surface is None:
-            raise ValueError("Connect a surface first.")
-        if self._filtered is None:
-            lowpass, highpass = filter_surfaces(self._surface, self._parameters())
-            surfaces = (self._surface, lowpass, highpass)
-            spectra = tuple(spectral.psd_radial(surface) for surface in surfaces)
-            for plot, surface, label in zip(self._maps[1:], surfaces[1:], SURFACE_LABELS[1:]):
-                self._draw_map(plot, surface, label)
+    def _show_results(self, statistics, summary):
+        lines = [f"{'Figure [nm]':<14}{'PV':>14}{'PV (P99–P1)':>16}{'RMS':>18}"]
+        for label, (pv, robust_pv, rms) in zip(SURFACE_LABELS, statistics):
+            lines.append(f"{label:<14}{pv:>14.6g}{robust_pv:>16.6g}{rms:>18.6g}")
+        self._results.setPlainText("\n".join(lines))
+        self._summary.setText(summary)
 
+    def filter_surface(self):
+        if self._calculation.running:
+            return
+        if self._filtered is not None:
+            self._tabs.setCurrentIndex(1)
+            return
+        try:
+            if self._surface is None:
+                raise ValueError("Connect a surface first.")
+            self._calculation.start(_calculate_filter, self._surface, self._parameters())
+        except (ValueError, TypeError, RuntimeError) as error:
+            self._summary.setText(str(error))
+            return
+        self._filter_button.setEnabled(False)
+        self.setStatusMessage("Filtering surface…")
+
+    def _filter_finished(self, future):
+        self.setStatusMessage("")
+        self._update_script()
+        if future is None:
+            return
+        try:
+            lowpass, highpass, spectra, statistics, summary = future.result()
+            for plot, surface, label in zip(self._maps[1:], (lowpass, highpass), SURFACE_LABELS[1:]):
+                self._draw_map(plot, surface, label)
             self._figure.clear()
             axes = tuple(self._figure.subplots(2, 1, sharex=True, height_ratios=(2, 1)))
             for spectrum, label, color in zip(spectra, SURFACE_LABELS, SPECTRUM_COLORS):
                 viz.plot_psd_curve(spectrum, show_cumulative=True, ax=axes, label=label, color=color)
             axes[0].legend()
             self._canvas.draw_idle()
-            self._show_results(surfaces)
+            self._show_results(statistics, summary)
             self._filtered = lowpass, highpass
-        return self._filtered
-
-    def _show_results(self, surfaces):
-        lines = [f"{'Figure [nm]':<14}{'PV':>14}{'PV (P99–P1)':>16}{'RMS':>18}"]
-        for label, surface in zip(SURFACE_LABELS, surfaces):
-            pv, robust_pv, rms = height_statistics(surface["z"])
-            lines.append(f"{label:<14}{pv:>14.6g}{robust_pv:>16.6g}{rms:>18.6g}")
-        self._results.setPlainText("\n".join(lines))
-        self._summary.setText(format_height_statistics(self._surface["z"]))
-
-    def filter_surface(self):
-        try:
-            self._current_filter()
             self._tabs.setCurrentIndex(1)
-        except (ValueError, TypeError, numpy.linalg.LinAlgError, RuntimeError) as error:
-            self._summary.setText(str(error))
+        except Exception as error:
+            self._summary.setText(str(error) or "Filtering failed.")
+
+    def onDeleteWidget(self):
+        self._calculation.shutdown()
+        super().onDeleteWidget()
 
     def _select_output(self):
         start = self.output_path
@@ -314,8 +339,14 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
             self._update_script()
 
     def save_surface(self):
+        if self._calculation.running:
+            QMessageBox.information(self, "DABAM2D", "Wait for the filter to finish before saving.")
+            return
+        if self._filtered is None:
+            QMessageBox.information(self, "DABAM2D", "Connect a surface and click Filter before saving.")
+            return
         try:
-            surface = self._current_filter()[self.output_kind]
+            surface = self._filtered[self.output_kind]
             if self._output_file() is None:
                 self._select_output()
             destination = self._output_file()

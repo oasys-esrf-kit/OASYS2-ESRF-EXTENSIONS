@@ -14,7 +14,7 @@ from ._surface_generator import SurfaceGenerator
 
 class OWDabam2DPolynomialSurface(SurfaceGenerator):
     name = "Polynomial Surface"
-    id = "barc_dabam2d_polynomial_surface"
+    id = "dabam2d_polynomial_surface"
     description = "Generate a surface from random or prescribed polynomial coefficients"
     icon = "icons/function.png"
     priority = 1.7

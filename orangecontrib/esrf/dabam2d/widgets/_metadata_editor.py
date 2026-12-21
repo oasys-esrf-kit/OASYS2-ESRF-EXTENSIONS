@@ -1,7 +1,7 @@
 """Reusable contributor form for a single DABAM2D profile."""
 
 from AnyQt.QtCore import Signal
-from AnyQt.QtWidgets import QComboBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from AnyQt.QtWidgets import QComboBox, QFormLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from dabam2d.metadata import DATA_ORIGINS, OPTICS, SURFACE_SHAPES, DabamMetadata
 from oasys2.widget import gui as oasysgui
@@ -38,6 +38,10 @@ class MetadataEditor(QWidget):
         self.notice.setVisible(False)
         layout.addWidget(self.notice)
         layout.addStretch()
+        clear_button = QPushButton("Clear Metadata", self)
+        clear_button.setAutoDefault(False)
+        clear_button.clicked.connect(lambda: self.set_record(None))
+        layout.addWidget(clear_button)
         self.set_record(None)
 
     def _group(self, title, rows):
@@ -99,14 +103,11 @@ class MetadataEditor(QWidget):
             else:
                 values[key] = value
 
-        record = DabamMetadata(**values)
         if errors:
             self.notice.show()
             message = "Check " + ", ".join(errors) + "."
-            if record.is_empty():
-                self.notice.setText(message + " No valid metadata to export.")
-                return None
             self.notice.setText(message)
             raise ValueError(message + " Correct or clear these fields before saving.")
         self.notice.hide()
+        record = DabamMetadata(**values)
         return None if record.is_empty() else record

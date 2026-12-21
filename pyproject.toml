@@ -62,7 +62,7 @@ dependencies = [
     "barc4shadow>=2026.7.22",
     "barc4beams>=2026.11.24",
     "radionuclide-emission-db>=0.4.5",
-    "dabam2d>=2026.12.17",
+    "dabam2d>=2026.12.20",
     # "accelerator-toolbox==0.6.1",  # in stand-by, gives problems in windows
 ]
 

@@ -10,6 +10,7 @@ from oasys2.widget.util.widget_objects import OasysSurfaceData
 from orangecontrib.esrf.dabam2d.utils.surface_fitting import read_saved_surface
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_batch_loader import OWDabam2DBatchLoader
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_profile_blender import OWDabam2DProfileBlender
+from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_file_reader import OWDabam2DSurfaceFileReader
 
 
 class ProfileBlenderTests(WidgetTest):
@@ -18,6 +19,49 @@ class ProfileBlenderTests(WidgetTest):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
+
+    def test_registered_origin_is_preserved_and_centering_is_replayed(self):
+        path = self.directory / "registered.h5"
+        x, y = 10. + np.arange(4.), 20. + np.arange(3.)
+        z = np.arange(12.).reshape(3, 4)
+        io.write_height_profile(path, {"x": x, "y": y, "z": z})
+        reader = self.create_widget(OWDabam2DSurfaceFileReader)
+        reader.file_path = str(path)
+        reader.load_surface()
+        loader = self.create_widget(OWDabam2DBatchLoader)
+        loader.file_paths = [str(path)]
+        loader._refresh_files()
+        loader.load_batch()
+        batch = self.get_output(loader.Outputs.surface_batch, widget=loader)
+        np.testing.assert_array_equal(reader._adjusted_surface["x"], x)
+        np.testing.assert_array_equal(reader._adjusted_surface["y"], y)
+        np.testing.assert_array_equal(batch[0].xx, x)
+        np.testing.assert_array_equal(batch[0].yy, y)
+
+        blender = self.create_widget(OWDabam2DProfileBlender)
+        blender.file_paths = [str(path)]
+        self.send_signal(blender.Inputs.surface_batch, batch, widget=blender)
+        blend = blender._blend()
+        np.testing.assert_array_equal(blend["x"], x)
+        np.testing.assert_array_equal(blend["y"], y)
+        np.testing.assert_array_equal(blend["z"], 2 * z)
+
+        reader.coordinate_origin = loader.coordinate_origin = 1
+        reader._import_settings_changed()
+        loader.load_batch()
+        batch = self.get_output(loader.Outputs.surface_batch, widget=loader)
+        self.assertIn("center=True", reader._script.get_code())
+        blender.file_paths = []
+        self.send_signal(blender.Inputs.surface_batch, batch, widget=blender)
+        blender.output_path = ""
+        blender._tabs.setCurrentWidget(blender._script_tab)
+        replay = {}
+        with patch.object(viz, "plot_height_profile"), patch.object(viz, "show"):
+            exec(blender._script.get_code(), replay)
+        for axis, coordinates in (("x", x), ("y", y)):
+            centered = coordinates - coordinates.mean()
+            np.testing.assert_array_equal(reader._adjusted_surface[axis], centered)
+            np.testing.assert_array_equal(replay["blend"][axis], centered)
 
     def test_batch_and_individual_surfaces_and_files_can_be_blended_and_sent(self):
         loader = self.create_widget(OWDabam2DBatchLoader)
@@ -64,6 +108,7 @@ class ProfileBlenderTests(WidgetTest):
         ):
             blender._select_files()
         blender.output_path = str(self.directory / "sum.h5")
+        blender.preview_blend()
         blender._save.click()
         sent = self.get_output(blender.Outputs.surface_data, widget=blender)
         expected = 4 * z[:, 1::-1] + 2 + 20 + 3

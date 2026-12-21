@@ -10,7 +10,7 @@ from ._surface_generator import SurfaceGenerator
 
 class OWDabam2DFractalSurface(SurfaceGenerator):
     name = "Fractal Surface"
-    id = "barc_dabam2d_fractal_surface"
+    id = "dabam2d_fractal_surface"
     description = "Generate random roughness with a prescribed RMS and radial PSD slope"
     icon = "icons/pattern.png"
     priority = 1.8

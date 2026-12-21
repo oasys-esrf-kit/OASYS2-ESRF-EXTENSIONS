@@ -76,7 +76,13 @@ class _SurfaceControls:
                 break
             sidebar = sidebar.parentWidget()
 
-    def _add_scaling_controls(self, form, callback):
+    def _add_import_controls(self, form, callback):
+        origin = gui.comboBox(
+            None, self, "coordinate_origin",
+            items=["Preserve file coordinates", "Center X and Y"], callback=callback,
+        )
+        origin.setToolTip("Centering subtracts the mean of each coordinate axis.")
+        form.addRow("Coordinate origin", origin)
         for setting, label in (("height_scale", "Height scaling"), ("axes_scale", "Coordinate scaling")):
             field = oasysgui.widgetBox(None, orientation="horizontal")
             self._number(field, setting, None, float, callback)
@@ -144,7 +150,7 @@ class _SurfaceControls:
         if self.flip_y:
             yield processing.flip_surface, {"axis": "y"}
         if self.rotate:
-            yield processing.rotate_surface, {"angle_deg": self.angle_deg, "fill_value": 0.0}
+            yield processing.rotate_surface, {"angle_deg": self.angle_deg}
 
     @staticmethod
     def _draw_map(plot, x, y, values, title, *, colormap=None):
@@ -218,7 +224,7 @@ class _SurfaceControls:
 
 class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Surface File Reader"
-    id = "barc_dabam2d_surface_file_reader"
+    id = "dabam2d_surface_file_reader"
     description = "Read and adjust a single metrology height map"
     icon = "icons/raw.png"
     priority = 1
@@ -231,6 +237,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
     file_path = Setting("")
     height_scale = Setting(1.0)
     axes_scale = Setting(1.0)
+    coordinate_origin = Setting(0)
     fill_nans = Setting(False)
     fill_radius = Setting(2)
     subtract_minimum = Setting(False)
@@ -240,6 +247,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
     rotate = Setting(False)
     angle_deg = Setting(0.0)
     output_path = Setting("dabam2d_metrology.h5")
+    fill_nan = Setting(False)
 
     def __init__(self):
         super().__init__()
@@ -254,7 +262,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         input_box = oasysgui.widgetBox(settings, "Input")
         input_form = self._form(input_box)
         input_form.addRow("File path", self._path_field("file_path", self._input_changed, self._select_input))
-        self._add_scaling_controls(input_form, self._scaling_changed)
+        self._add_import_controls(input_form, self._import_settings_changed)
         gui.button(input_box, self, "Load", callback=self.load_surface, autoDefault=False)
 
         self._add_adjustment_controls(settings)
@@ -266,6 +274,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._form(output).addRow(
             "File path", self._path_field("output_path", self._update_script, self._select_output)
         )
+        gui.checkBox(output, self, "fill_nan", "Replace NaNs with zero on export", callback=self._update_script)
         self._save_button = gui.button(output, self, "Save and Send", callback=self.save_surface, autoDefault=False)
 
         self._summary = QLabel("No surface loaded", settings)
@@ -300,7 +309,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._metadata.setEnabled(False)
         self._adjustments_changed()
 
-    def _scaling_changed(self):
+    def _import_settings_changed(self):
         if self._loaded_surface is None:
             self._update_script()
         else:
@@ -317,7 +326,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             plot.setGraphTitle("")
         if self._loaded_surface is None:
             self._summary.setText("No surface loaded")
-            self._set_preview_actions(False)
+            self._render_button.setEnabled(False)
             return
 
         try:
@@ -329,16 +338,13 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
                 colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax),
             )
         except Exception as error:
+            self._adjusted_surface = None
             self._summary.setText("Preview unavailable")
-            self._set_preview_actions(False)
+            self._render_button.setEnabled(False)
             self._show_error(error)
         else:
-            self._set_preview_actions(True)
+            self._render_button.setEnabled(True)
             self._update_slope_previews()
-
-    def _set_preview_actions(self, enabled):
-        self._render_button.setEnabled(enabled)
-        self._save_button.setEnabled(enabled)
 
     def _update_script(self):
         if self._loaded_surface is None:
@@ -354,10 +360,11 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._script.set_code(recipe.python_script())
 
     def _recipe(self, output_path):
-        return SurfaceRecipe(
+        recipe = SurfaceRecipe(
             source_path=str(Path(self.file_path).expanduser().absolute()),
             axes_scale=self.axes_scale,
             height_scale=self.height_scale,
+            center=bool(self.coordinate_origin),
             operations=tuple(
                 Operation(operation.__name__, tuple(arguments.items()))
                 for operation, arguments in self._operations()
@@ -365,6 +372,9 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             output_path=output_path,
             dabam=self._metadata.record(),
         )
+        if output_path is not None and self.fill_nan:
+            recipe = recipe.append(Operation("replace_nans_with_zero", ()))
+        return recipe
 
     def load_surface(self):
         self._tabs.setCurrentWidget(self._image_tab)
@@ -380,6 +390,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
                 Path(self.file_path).expanduser(),
                 axes_scale=self.axes_scale,
                 height_scale=self.height_scale,
+                center=bool(self.coordinate_origin),
             )
         except Exception as error:
             self._input_changed()
@@ -428,8 +439,11 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             self._update_script()
 
     def save_surface(self):
+        surface = self._adjusted_surface
+        if surface is None:
+            QMessageBox.information(self, "DABAM2D", "Click Load before saving.")
+            return
         try:
-            surface = self._current_surface()
             if not self.output_path.strip():
                 self._select_output()
                 if not self.output_path.strip():
@@ -437,6 +451,8 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
 
             destination = self._output_file().absolute()
             self.output_path = str(destination)
+            if self.fill_nan:
+                surface = {**surface, "z": numpy.where(numpy.isnan(surface["z"]), 0.0, surface["z"])}
             recipe = self._recipe(self.output_path)
             self._script.set_code(recipe.python_script())
             save_and_send(self, destination, surface, recipe=recipe)

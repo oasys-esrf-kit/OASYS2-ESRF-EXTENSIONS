@@ -59,7 +59,9 @@ class BrowserTests(WidgetTest):
         self.assertFalse(hasattr(w, "_editor"))
         self.assertIn("A & B", w._metadata.toPlainText())
         self.assertIsNone(w._profile)
-        self.assertFalse(w._save.isEnabled())
+        with patch.object(QMessageBox, "information") as message:
+            w._save.click()
+        message.assert_called_once()
         w._retrieve.click()
         self.wait()
         self.assertEqual(w.output_path, "mirror.h5")
@@ -95,7 +97,7 @@ class BrowserTests(WidgetTest):
             np.testing.assert_array_equal(replay[key], array)
             np.testing.assert_array_equal(namespace["profile"][key], array)
         w._table.selectRow(1)
-        self.assertFalse(w._save.isEnabled())
+        self.assertIsNone(w._profile)
         self.assertIsNone(self.get_output(w.Outputs.surface_data))
         self.assertIsNone(self.get_output(w.Outputs.thickness_errors_data))
         w._retrieve.click()
@@ -175,14 +177,14 @@ class BrowserTests(WidgetTest):
         self.assertTrue(restored._local.isChecked())
         self.assertEqual(restored.catalog_path, self.source)
         self.assertIsNone(restored._watcher)
-        self.assertFalse(restored._save.isEnabled())
+        self.assertIsNone(restored._profile)
         w.retrieve_database()
         self.wait()
         w._table.selectRow(0)
         w._entry["WIDTH"] = 1.
         with self.assertRaisesRegex(ValueError, "width"):
             w._preview(io.read_height_profile(self.folder / w._entry["path"], center=False))
-        self.assertFalse(w._save.isEnabled())
+        self.assertIsNone(w._profile)
 
     def test_lens_and_mirror_use_file_reader_labels(self):
         w = self.widget
