@@ -1,12 +1,10 @@
 """Browse an official or local DABAM2D catalog and export a single profile."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 from AnyQt.QtCore import Qt
-from AnyQt.QtGui import QFontDatabase, QFontMetrics
 from AnyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout, QLabel,
     QLineEdit, QMessageBox, QRadioButton, QTableWidget, QTableWidgetItem, QPlainTextEdit,
@@ -25,12 +23,25 @@ from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessEr
 from oasys2.widget.widget import OWWidget
 from orangecontrib.shadow4.util.python_script import PythonScript
 
-from ...utils.catalog_browser import catalog_script, metadata_text, validate_entries
-from ...utils.surface_recipe import SurfaceRecipe
-from ...utils.surface_statistics import format_height_statistics
-from .._geometry import Dabam2DWindowGeometry
-from .._surface_export import save_and_send
-from .ow_surface_file_reader import _SurfaceControls, _percentile_limits
+from orangecontrib.esrf.dabam2d.utils.catalog_browser import (
+    build_date_label,
+    catalog_script,
+    metadata_text,
+    validate_entries,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_controls import (
+    SurfaceControls,
+    add_surface_map_tab,
+    draw_surface_map,
+    fixed_width_font,
+    percentile_limits,
+    size_sidebar,
+    surface_form,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_export import choose_output_file, output_file, save_and_send
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import SurfaceRecipe
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
 OFFICIAL_CATALOG = (
@@ -39,22 +50,7 @@ OFFICIAL_CATALOG = (
 )
 
 
-def _build_date_label(catalog):
-    statistics = catalog.get("statistics")
-    stamp = statistics.get("build_date") if isinstance(statistics, dict) else None
-    unavailable = "Database build date unavailable"
-    if not isinstance(stamp, str):
-        return unavailable
-    try:
-        built = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    except ValueError:
-        return unavailable
-    if built.tzinfo is None:
-        return f"Database built {built:%Y-%m-%d}"
-    return f"Database built {built.astimezone(timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
-
-
-class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
+class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Catalog Browser"
     id = "dabam2d_catalog_browser"
     description = "Search DABAM2D and retrieve a published metrology profile"
@@ -78,7 +74,7 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._watcher = None
         self._profile = self._entry = self._catalog = self._source = None
         self._filters = {}
-        self._size_sidebar()
+        size_sidebar(self)
         self._database = oasysgui.widgetBox(self.controlArea, "Database")
         modes = oasysgui.widgetBox(self._database, orientation="horizontal")
         self._official = QRadioButton("Official DABAM2D")
@@ -96,7 +92,7 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._retrieve = gui.button(self.controlArea, self, "Retrieve Profile",
                                     callback=self.retrieve_profile, autoDefault=False)
         output = oasysgui.widgetBox(self.controlArea, "Output")
-        self._form(output).addRow("File path", self._path_field("output_path", self._edited, self._choose_output))
+        surface_form(output).addRow("File path", self._path_field("output_path", self._edited, self._choose_output))
         gui.checkBox(output, self, "fill_nan", "Replace NaNs with zero on export", callback=self._update_script)
         self._save = gui.button(output, self, "Save and Send", callback=self.save_surface, autoDefault=False)
         self._build_date = QLabel()
@@ -123,15 +119,11 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._metadata = QPlainTextEdit()
         self._metadata.setReadOnly(True)
         self._metadata.setLineWrapMode(QPlainTextEdit.NoWrap)
-        results_font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
-        metrics = QFontMetrics(results_font)
-        if metrics.horizontalAdvance("i") != metrics.horizontalAdvance("W"):
-            results_font.setFamilies(["Menlo", "DejaVu Sans Mono", "Consolas", "Courier New"])
-        self._metadata.setFont(results_font)
+        self._metadata.setFont(fixed_width_font())
         oasysgui.createTabPage(self._tabs, "Metadata").layout().addWidget(self._metadata)
-        self._image_tab, self._image = self._preview_tab("Image")
-        self._x_slope_tab, self._x_slope = self._preview_tab("X slope (dz/dx)")
-        self._y_slope_tab, self._y_slope = self._preview_tab("Y slope (dz/dy)")
+        self._image_tab, self._image = add_surface_map_tab(self._tabs, "Image")
+        self._x_slope_tab, self._x_slope = add_surface_map_tab(self._tabs, "X slope (dz/dx)")
+        self._y_slope_tab, self._y_slope = add_surface_map_tab(self._tabs, "Y slope (dz/dy)")
         self._script = PythonScript()
         oasysgui.createTabPage(self._tabs, "Python Script").layout().addWidget(self._script)
         self._summary = QLabel()
@@ -230,7 +222,7 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             if self._entry is None:
                 validate_entries(result["profiles"])
                 self._catalog = result
-                self._build_date.setText(_build_date_label(result))
+                self._build_date.setText(build_date_label(result))
                 self.reset_filters()
             else:
                 self._preview(result)
@@ -329,8 +321,8 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             if span is not None and not np.isclose(np.ptp(profile[axis]), span, rtol=1e-10, atol=0):
                 raise ValueError(f"Profile {key.lower()} differs from the summary. Refresh the database.")
         z = profile["z"]
-        low, high = _percentile_limits(z)
-        self._draw_map(self._image, profile["x"], profile["y"], z, "Height [m]",
+        low, high = percentile_limits(z)
+        draw_surface_map(self._image, profile["x"], profile["y"], z, "Height [m]",
                        colormap=Colormap(name="viridis", vmin=low, vmax=high))
         self._draw_slopes(profile)
         self._summary.setText(f"{self._entry['id']}  ·  {z.shape[1]} × {z.shape[0]} samples  ·  "
@@ -346,24 +338,19 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._update_script()
 
     def _choose_output(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save Profile", self.output_path,
-                                               "HDF5 (*.h5 *.hdf5 *.hdf)", options=QFileDialog.DontConfirmOverwrite)
+        path = choose_output_file(
+            self, self.output_path, title="Save Profile", file_filter="HDF5 (*.h5 *.hdf5 *.hdf)",
+        )
         if path:
             self.output_path = path
             self._edited()
-
-    def _destination(self):
-        if not self.output_path.strip():
-            return None
-        path = Path(self.output_path).expanduser().absolute()
-        return path if path.suffix else path.with_suffix(".h5")
 
     def _update_script(self):
         if self._catalog is None:
             self._script.set_code("# Retrieve a database to start a search.\n")
             return
         entry = self._entry if self._profile is not None else None
-        self._script.set_code(catalog_script(self._source, self._filters, entry, self._destination(), self.fill_nan))
+        self._script.set_code(catalog_script(self._source, self._filters, entry, output_file(self.output_path), self.fill_nan))
 
     def save_surface(self):
         if self._profile is None:
@@ -371,15 +358,13 @@ class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             return
         if not self.output_path.strip():
             self._choose_output()
-        destination = self._destination()
+        destination = output_file(self.output_path)
         if destination is None:
             return
         surface = self._profile
-        if self.fill_nan:
-            surface = {**surface, "z": np.where(np.isnan(surface["z"]), 0.0, surface["z"])}
         try:
             recipe = SurfaceRecipe(source_path=str(destination), legacy=True, dabam=surface["dabam"])
-            if not save_and_send(self, destination, surface, recipe=recipe):
+            if not save_and_send(self, destination, surface, recipe=recipe, fill_nan=self.fill_nan):
                 return
             self.output_path = str(destination)
             self._update_script()

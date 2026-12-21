@@ -1,7 +1,9 @@
 """Runtime provenance for DABAM2D widget signals."""
 
 from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 
+from dabam2d import io
 from dabam2d.metadata import DabamMetadata
 from oasys2.widget.util.widget_objects import OasysSurfaceData
 
@@ -59,12 +61,22 @@ class SurfaceRecipe:
         if self.output_path is not None or self.dabam is not None:
             lines.extend(metadata_script(self.dabam))
         if self.output_path is not None:
-            lines.append(f"io.write_height_profile({self.output_path!r}, surface, dabam=metadata, overwrite=True)")
+            lines.append(surface_write_line(self.output_path))
         lines.append("viz.plot_height_profile(surface, aspect_ratio=False)")
         if self.operations and self.operations[-1].result == "cut":
             lines.append("viz.plot_height_cut(cut)")
         lines.append("viz.show()")
         return "\n".join(lines) + "\n"
+
+
+def read_legacy_surface(file_path):
+    if file_path:
+        path = Path(file_path).expanduser().absolute()
+        try:
+            return str(path), io.read_height_profile(path, center=False)
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+    return None, None
 
 
 def metadata_script(record, *, target="surface"):
@@ -78,6 +90,11 @@ def metadata_script(record, *, target="surface"):
             lines.append(f"    {key}={value!r},")
     lines.extend([")", assign])
     return lines
+
+
+def surface_write_line(path, *, surface="surface", metadata="metadata"):
+    """Build the HDF5 export line for a standalone script."""
+    return f"io.write_height_profile({str(path)!r}, {surface}, dabam={metadata}, overwrite=True)"
 
 
 def profile_load_loop(paths, axes_scale, height_scale, operations, *, center, initialize):

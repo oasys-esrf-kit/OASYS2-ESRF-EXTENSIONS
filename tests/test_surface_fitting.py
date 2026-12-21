@@ -7,7 +7,7 @@ import numpy as np
 
 from dabam2d import io
 from orangecontrib.esrf.dabam2d.utils.surface_fitting import (
-    fit_statistics, fit_surfaces, fitting_script, parse_modes, read_saved_surface,
+    fit_statistics, fit_surfaces, fitting_script, parse_modes,
 )
 from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
 
@@ -66,7 +66,7 @@ class SurfaceFittingTests(unittest.TestCase):
                   patch("dabam2d.viz.show")):
                 plot.return_value = None, Mock()
                 exec(compile(script, "<widget replay>", "exec"), {})
-            replay = read_saved_surface(output)
+            replay = io.read_height_profile(output, center=False)
             np.testing.assert_array_equal(replay["x"], profile["x"])
             np.testing.assert_array_equal(replay["y"], profile["y"])
             np.testing.assert_allclose(replay["z"], expected)

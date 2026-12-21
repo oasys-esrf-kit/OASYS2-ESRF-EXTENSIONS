@@ -9,7 +9,6 @@ from dabam2d import io, viz
 from orangecontrib.esrf.dabam2d.utils.surface_filtering import (
     filter_parameters, filter_surfaces, filtering_script,
 )
-from orangecontrib.esrf.dabam2d.utils.surface_fitting import read_saved_surface
 
 
 class SurfaceFilteringTests(unittest.TestCase):
@@ -36,7 +35,7 @@ class SurfaceFilteringTests(unittest.TestCase):
             namespace = {}
             with patch.object(viz, "show"):
                 exec(filtering_script(source, arguments, "highpass", output, False), namespace)
-            np.testing.assert_array_equal(read_saved_surface(output)["z"], highpass["z"])
+            np.testing.assert_array_equal(io.read_height_profile(output, center=False)["z"], highpass["z"])
             for ax in namespace["axes"]:
                 self.assertEqual([line.get_label() for line in ax.lines],
                                  ["Profile", "Low-Pass", "High-Pass"])

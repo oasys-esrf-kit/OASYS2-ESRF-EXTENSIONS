@@ -2,13 +2,12 @@
 
 import re
 
-import h5py
 import numpy
 
 from dabam2d import fitting
 
-from .surface_recipe import metadata_script
-from .surface_statistics import height_statistics
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import metadata_script, surface_write_line
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics, height_statistics
 
 
 def parse_modes(text):
@@ -25,13 +24,6 @@ def parse_modes(text):
         if len(set(modes)) == len(modes):
             return modes
     raise ValueError("Enter a highest mode (15) or distinct modes (1, 4, 6 or [6]).")
-
-
-def read_saved_surface(path):
-    """Read the exact grid written by an upstream DABAM2D widget."""
-    with h5py.File(path, "r") as file:
-        group = file["surface_file"]
-        return {key.lower(): group[key][()] for key in "XYZ"}
 
 
 def fit_surfaces(surface, function, arguments):
@@ -51,6 +43,13 @@ def fit_statistics(profile, fit, residual):
 
     rows = [height_statistics(surface["z"][valid]) for surface in (profile, fit, residual)]
     return count, int(finite.sum()), rows
+
+
+def calculate_fit(surface, function, arguments):
+    fit, residual = fit_surfaces(surface, function, arguments)
+    statistics = fit_statistics(surface, fit, residual)
+    summary = format_height_statistics(surface["z"])
+    return fit, residual, function == "fit_polynomial", statistics, summary
 
 
 def fitting_script(source, function, arguments, selected, output, fill_nan, *, dabam=None, center=True):
@@ -76,7 +75,7 @@ def fitting_script(source, function, arguments, selected, output, fill_nan, *, d
         lines.append("surface = {**surface, 'z': np.where(np.isnan(surface['z']), 0.0, surface['z'])}")
     lines.extend(metadata_script(dabam))
     if output is not None:
-        lines.append(f"io.write_height_profile({str(output)!r}, surface, dabam=metadata, overwrite=True)")
+        lines.append(surface_write_line(output))
     lines.extend((
         "",
         'for label, result in (("Profile", profile), ("Fit", fit), ("Residual", residual)):',

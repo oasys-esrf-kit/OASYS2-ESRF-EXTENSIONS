@@ -8,8 +8,8 @@ from dabam2d import synthetic, viz
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
 
-from ...utils.surface_fitting import parse_modes
-from ._surface_generator import SurfaceGenerator
+from orangecontrib.esrf.dabam2d.utils.surface_fitting import parse_modes
+from orangecontrib.esrf.dabam2d.utils.surface_generator import SurfaceGenerator
 
 
 class OWDabam2DPolynomialSurface(SurfaceGenerator):

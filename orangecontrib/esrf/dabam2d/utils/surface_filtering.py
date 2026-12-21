@@ -2,9 +2,11 @@
 
 from math import isfinite
 
+from dabam2d import spectral
 from dabam2d.processing import filter_surface
 
-from .surface_recipe import metadata_script
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import metadata_script, surface_write_line
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics, height_statistics
 
 FILTER_MODES = ("lowpass", "highpass")
 SURFACE_LABELS = ("Profile", "Low-Pass", "High-Pass")
@@ -30,6 +32,15 @@ def filter_surfaces(surface, arguments):
     return tuple(filter_surface(surface, mode=mode, **arguments) for mode in FILTER_MODES)
 
 
+def calculate_filter(surface, arguments):
+    lowpass, highpass = filter_surfaces(surface, arguments)
+    surfaces = (surface, lowpass, highpass)
+    spectra = tuple(spectral.psd_radial(result) for result in surfaces)
+    statistics = tuple(height_statistics(result["z"]) for result in surfaces)
+    summary = format_height_statistics(surface["z"])
+    return lowpass, highpass, spectra, statistics, summary
+
+
 def filtering_script(source, arguments, selected, output, fill_nan, *, dabam=None, center=True):
     if source is None:
         return "# A standalone replay requires the upstream saved surface file.\n"
@@ -51,7 +62,7 @@ def filtering_script(source, arguments, selected, output, fill_nan, *, dabam=Non
         lines.append("surface = {**surface, 'z': np.where(np.isnan(surface['z']), 0.0, surface['z'])}")
     lines.extend(metadata_script(dabam))
     if output is not None:
-        lines.append(f"io.write_height_profile({str(output)!r}, surface, dabam=metadata, overwrite=True)")
+        lines.append(surface_write_line(output))
     lines += [
         "",
         "results = (profile, lowpass, highpass)",

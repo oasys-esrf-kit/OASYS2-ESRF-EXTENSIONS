@@ -5,7 +5,7 @@ from orangewidget.settings import Setting
 from dabam2d import spectral, synthetic, viz
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 
-from ._surface_generator import SurfaceGenerator
+from orangecontrib.esrf.dabam2d.utils.surface_generator import SurfaceGenerator
 
 
 class OWDabam2DFractalSurface(SurfaceGenerator):

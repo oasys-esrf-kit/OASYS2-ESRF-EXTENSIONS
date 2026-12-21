@@ -1,19 +1,15 @@
 """Filter an OASYS surface and send one frequency component."""
 
-from pathlib import Path
-
 import numpy
 from AnyQt.QtCore import Qt
-from AnyQt.QtGui import QFontDatabase, QFontMetrics
-from AnyQt.QtWidgets import QFileDialog, QLabel, QMessageBox, QPlainTextEdit, QScrollArea, QSplitter
+from AnyQt.QtWidgets import QLabel, QMessageBox, QPlainTextEdit
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from orangewidget import gui
 from orangewidget.settings import Setting
 from orangewidget.widget import Input, Output
-from silx.gui.colors import Colormap
 
-from dabam2d import spectral, viz
+from dabam2d import viz
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
 from oasys2.widget.gui import Styles
@@ -21,28 +17,37 @@ from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessEr
 from oasys2.widget.widget import OWWidget
 from orangecontrib.shadow4.util.python_script import PythonScript
 
-from ...utils.surface_filtering import (
-    FILTER_MODES, SPECTRUM_COLORS, SURFACE_LABELS, filter_parameters, filter_surfaces, filtering_script,
+from orangecontrib.esrf.dabam2d.utils.surface_calculation import SurfaceCalculation
+from orangecontrib.esrf.dabam2d.utils.surface_analysis import SurfaceAnalysisInput
+from orangecontrib.esrf.dabam2d.utils.surface_controls import (
+    DEFAULT_SIDEBAR_WIDTH,
+    add_surface_map_tab,
+    draw_height_map,
+    fixed_width_font,
+    size_sidebar,
+    surface_form,
 )
-from ...utils.surface_fitting import read_saved_surface
-from ...utils.surface_statistics import format_height_statistics, height_statistics
-from .._geometry import Dabam2DWindowGeometry
-from .._surface_calculation import SurfaceCalculation
-from .._surface_export import export_tabs, input_metadata, save_and_send
-from . import ow_surface_file_reader
-from .ow_surface_file_reader import _SurfaceMap, _percentile_limits
+from orangecontrib.esrf.dabam2d.utils.surface_export import (
+    UPSTREAM_OUTPUT_ERROR,
+    choose_output_file,
+    export_tabs,
+    output_file,
+    overwrites_source,
+    save_and_send,
+    suggest_output_file,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_filtering import (
+    FILTER_MODES,
+    SPECTRUM_COLORS,
+    SURFACE_LABELS,
+    calculate_filter,
+    filter_parameters,
+    filtering_script,
+)
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
-def _calculate_filter(surface, arguments):
-    lowpass, highpass = filter_surfaces(surface, arguments)
-    surfaces = (surface, lowpass, highpass)
-    spectra = tuple(spectral.psd_radial(result) for result in surfaces)
-    statistics = tuple(height_statistics(result["z"]) for result in surfaces)
-    summary = format_height_statistics(surface["z"])
-    return lowpass, highpass, spectra, statistics, summary
-
-
-class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
+class OWDabam2DSurfaceFiltering(SurfaceAnalysisInput, Dabam2DWindowGeometry, OWWidget):
     name = "Surface Filtering"
     id = "dabam2d_surface_filtering"
     description = "Analyze spatial frequencies and send a low-pass or high-pass surface"
@@ -57,7 +62,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         surface_data = Output("Surface Data", OasysSurfaceData, default=True, auto_summary=False)
         thickness_errors_data = Output("Thickness Errors Data", OasysThicknessErrorsData, auto_summary=False)
 
-    CONTROL_AREA_WIDTH = ow_surface_file_reader.OWDabam2DSurfaceFileReader.CONTROL_AREA_WIDTH
+    CONTROL_AREA_WIDTH = DEFAULT_SIDEBAR_WIDTH
     METHODS = ("Gaussian", "Butterworth", "Ideal", "Erf")
 
     settings_version = 3
@@ -85,13 +90,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         self._calculation = SurfaceCalculation(self)
         self._calculation.finished.connect(self._filter_finished)
 
-        self.controlArea.setMinimumWidth(self.CONTROL_AREA_WIDTH - 40)
-        sidebar = self.controlArea
-        while sidebar.parentWidget() is not None and sidebar.parentWidget() is not self:
-            if isinstance(sidebar, QScrollArea) or isinstance(sidebar.parentWidget(), QSplitter):
-                sidebar.setMinimumWidth(self.CONTROL_AREA_WIDTH)
-                break
-            sidebar = sidebar.parentWidget()
+        size_sidebar(self)
 
         self.tabs_control_area, settings, self._editor = export_tabs(self.controlArea)
         button_box = oasysgui.widgetBox(
@@ -123,7 +122,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         order_field = oasysgui.widgetBox(None, orientation="horizontal")
         oasysgui.lineEdit(order_field, self, "order", valueType=int, callback=self._settings_changed)
         self._order_label = QLabel("Order")
-        ow_surface_file_reader.OWDabam2DSurfaceFileReader._form(self._order_box).addRow(self._order_label, order_field)
+        surface_form(self._order_box).addRow(self._order_label, order_field)
 
         output = oasysgui.widgetBox(settings, "Output")
         gui.comboBox(output, self, "output_kind", label="Surface", items=list(SURFACE_LABELS[1:]),
@@ -131,7 +130,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         path_row = oasysgui.widgetBox(None, orientation="horizontal")
         oasysgui.lineEdit(path_row, self, "output_path", callback=self._update_script)
         gui.button(path_row, self, "…", callback=self._select_output, width=30, autoDefault=False)
-        ow_surface_file_reader.OWDabam2DSurfaceFileReader._form(output).addRow("File path", path_row)
+        surface_form(output).addRow("File path", path_row)
         gui.checkBox(output, self, "fill_nan", "Replace NaNs with zero on export", callback=self._update_script)
         self._save_button = gui.button(
             output, self, "Save and Send", callback=self.save_surface, autoDefault=False,
@@ -143,7 +142,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         gui.rubber(settings)
 
         self._tabs = oasysgui.tabWidget(self.mainArea)
-        self._maps = [self._add_map_tab(label) for label in SURFACE_LABELS]
+        self._maps = [add_surface_map_tab(self._tabs, label)[1] for label in SURFACE_LABELS]
         spectrum_tab = oasysgui.createTabPage(self._tabs, "Spectrum")
         self._figure = Figure(layout="constrained")
         self._canvas = FigureCanvasQTAgg(self._figure)
@@ -153,11 +152,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         self._results = QPlainTextEdit()
         self._results.setReadOnly(True)
         self._results.setLineWrapMode(QPlainTextEdit.NoWrap)
-        results_font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
-        metrics = QFontMetrics(results_font)
-        if metrics.horizontalAdvance("i") != metrics.horizontalAdvance("W"):
-            results_font.setFamilies(["Menlo", "DejaVu Sans Mono", "Consolas", "Courier New"])
-        self._results.setFont(results_font)
+        self._results.setFont(fixed_width_font())
         results_tab.layout().addWidget(self._results)
 
         script_tab = oasysgui.createTabPage(self._tabs, "Python Script")
@@ -167,54 +162,9 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         script_tab.layout().addWidget(self._script)
         self._settings_changed()
 
-    def _add_map_tab(self, label):
-        tab = oasysgui.createTabPage(self._tabs, label)
-        plot = _SurfaceMap()
-        tab.layout().addWidget(plot)
-        return plot
-
     @Inputs.surface_data
     def set_surface_data(self, data):
-        self._surface = None
-        self._source_path = None
-        self._editor.setEnabled(False)
-        self._editor.set_record(None)
-        self._maps[0].clear()
-        self._maps[0].setGraphTitle("")
-        self._source_label.setToolTip("")
-        self.Outputs.surface_data.send(None)
-        self.Outputs.thickness_errors_data.send(None)
-        if data is not None:
-            try:
-                if data.surface_data_file:
-                    self._source_path = Path(data.surface_data_file).expanduser().absolute()
-                surface = {"x": data.xx, "y": data.yy, "z": data.zz}
-                if any(value is None for value in surface.values()):
-                    if self._source_path is None:
-                        raise ValueError("The input contains neither arrays nor a saved surface path.")
-                    surface = read_saved_surface(self._source_path)
-                surface = {key: numpy.array(surface[key], copy=True) for key in ("x", "y", "z")}
-                surface["meta"] = dict(getattr(data, "meta", None) or {})
-                record = input_metadata(data, self._source_path)
-                self._draw_map(self._maps[0], surface, "Profile")
-                self._editor.set_record(record)
-                self._editor.setEnabled(True)
-                self._surface = surface
-            except (OSError, KeyError, TypeError, ValueError) as error:
-                self._source_label.setText("Surface unavailable")
-                self._settings_changed()
-                self._summary.setText(str(error))
-                return
-
-        if self._source_path is not None:
-            self._source_label.setText(self._source_path.name)
-            self._source_label.setToolTip(str(self._source_path))
-        elif self._surface is not None:
-            self._source_label.setText("Connected surface (no saved HDF5)")
-        else:
-            self._source_label.setText("No surface connected")
-        self._tabs.setCurrentIndex(0)
-        self._settings_changed()
+        self._set_analysis_input(data, copy_data=True)
 
     def _parameters(self):
         return filter_parameters(
@@ -238,12 +188,6 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         self._summary.setText("Ready to filter" if self._surface is not None else "No surface connected")
         self._update_script()
 
-    def _output_file(self):
-        if not self.output_path.strip():
-            return None
-        path = Path(self.output_path.strip()).expanduser().absolute()
-        return path if path.suffix else path.with_suffix(".h5")
-
     def _update_script(self):
         enabled = self._surface is not None
         try:
@@ -254,27 +198,15 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
             self._script.set_code(f"# {error}\n")
             enabled = False
         else:
-            output = self._output_file()
-            if output is not None and self._source_path is not None and output.resolve() == self._source_path.resolve():
-                self._script.set_code("# Choose a different output path to preserve the upstream input.\n")
+            output = output_file(self.output_path.strip())
+            if overwrites_source(output, self._source_path):
+                self._script.set_code(f"# {UPSTREAM_OUTPUT_ERROR}\n")
             else:
                 self._script.set_code(filtering_script(
                     self._source_path, arguments, FILTER_MODES[self.output_kind],
                     output, self.fill_nan, dabam=dabam, center=False,
                 ))
         self._filter_button.setEnabled(enabled and not self._calculation.running)
-
-    @staticmethod
-    def _draw_map(plot, surface, label):
-        values = surface["z"] * 1e9
-        vmin, vmax = _percentile_limits(values)
-        plot.clear()
-        ow_surface_file_reader.OWDabam2DSurfaceFileReader._draw_map(
-            plot, surface["x"] * 1e3, surface["y"] * 1e3, values, f"{label} [nm]",
-            colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax),
-        )
-        plot.setGraphXLabel("X [mm]")
-        plot.setGraphYLabel("Y [mm]")
 
     def _show_results(self, statistics, summary):
         lines = [f"{'Figure [nm]':<14}{'PV':>14}{'PV (P99–P1)':>16}{'RMS':>18}"]
@@ -292,7 +224,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         try:
             if self._surface is None:
                 raise ValueError("Connect a surface first.")
-            self._calculation.start(_calculate_filter, self._surface, self._parameters())
+            self._calculation.start(calculate_filter, self._surface, self._parameters())
         except (ValueError, TypeError, RuntimeError) as error:
             self._summary.setText(str(error))
             return
@@ -307,7 +239,7 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         try:
             lowpass, highpass, spectra, statistics, summary = future.result()
             for plot, surface, label in zip(self._maps[1:], (lowpass, highpass), SURFACE_LABELS[1:]):
-                self._draw_map(plot, surface, label)
+                draw_height_map(plot, surface, label)
             self._figure.clear()
             axes = tuple(self._figure.subplots(2, 1, sharex=True, height_ratios=(2, 1)))
             for spectrum, label, color in zip(spectra, SURFACE_LABELS, SPECTRUM_COLORS):
@@ -325,17 +257,10 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
         super().onDeleteWidget()
 
     def _select_output(self):
-        start = self.output_path
-        if not start.strip() and self._source_path is not None:
-            suffix = FILTER_MODES[self.output_kind]
-            start = str(self._source_path.with_name(f"{self._source_path.stem}_{suffix}.h5"))
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save as DABAM2D", start, "HDF5 Files (*.h5 *.hdf5)",
-            options=QFileDialog.DontConfirmOverwrite,
-        )
+        start = suggest_output_file(self.output_path, self._source_path, FILTER_MODES[self.output_kind])
+        path = choose_output_file(self, start)
         if path:
-            self.output_path = path
-            self.output_path = str(self._output_file())
+            self.output_path = str(output_file(path.strip()))
             self._update_script()
 
     def save_surface(self):
@@ -347,16 +272,15 @@ class OWDabam2DSurfaceFiltering(Dabam2DWindowGeometry, OWWidget):
             return
         try:
             surface = self._filtered[self.output_kind]
-            if self._output_file() is None:
+            destination = output_file(self.output_path.strip())
+            if destination is None:
                 self._select_output()
-            destination = self._output_file()
+                destination = output_file(self.output_path.strip())
             if destination is None:
                 return
-            if self._source_path is not None and destination.resolve() == self._source_path.resolve():
-                raise ValueError("Choose a different output path to preserve the upstream input.")
-            if self.fill_nan:
-                surface = {**surface, "z": numpy.where(numpy.isnan(surface["z"]), 0.0, surface["z"])}
-            if not save_and_send(self, destination, surface):
+            if overwrites_source(destination, self._source_path):
+                raise ValueError(UPSTREAM_OUTPUT_ERROR)
+            if not save_and_send(self, destination, surface, fill_nan=self.fill_nan):
                 return
             self._update_script()
         except (OSError, ValueError, TypeError, numpy.linalg.LinAlgError, RuntimeError) as error:

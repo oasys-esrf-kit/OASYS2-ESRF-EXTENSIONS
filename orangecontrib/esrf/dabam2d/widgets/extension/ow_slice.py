@@ -1,17 +1,15 @@
 """Extract a line cut from an OASYS height map."""
 
 from dataclasses import replace
-from pathlib import Path
 
 import numpy
 from AnyQt.QtCore import Qt
-from AnyQt.QtWidgets import QFormLayout, QLabel, QScrollArea, QSplitter
+from AnyQt.QtWidgets import QFormLayout, QLabel
 from orangewidget import gui
 from orangewidget.settings import Setting
 from orangewidget.widget import Input, Output
 from silx.gui.plot import Plot1D
 
-from dabam2d import io
 from dabam2d.processing import slice_gradients, slice_surface, surface_gradients
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
@@ -19,9 +17,15 @@ from oasys2.widget.util.widget_objects import OasysSurfaceData
 from oasys2.widget.widget import OWWidget
 from orangecontrib.shadow4.util.python_script import PythonScript
 
-from ...utils.surface_recipe import HeightCutData, Operation, SurfaceRecipe
-from ...utils.surface_statistics import format_height_statistics
-from .._geometry import Dabam2DWindowGeometry
+from orangecontrib.esrf.dabam2d.utils.surface_controls import DEFAULT_SIDEBAR_WIDTH, size_sidebar
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import (
+    HeightCutData,
+    Operation,
+    SurfaceRecipe,
+    read_legacy_surface,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
 class OWDabam2DSlice(Dabam2DWindowGeometry, OWWidget):
@@ -39,7 +43,7 @@ class OWDabam2DSlice(Dabam2DWindowGeometry, OWWidget):
         dabam_profile = Output("DABAM 1D Profile", numpy.ndarray, default=True, auto_summary=False)
         height_cut = Output("Height Cut", HeightCutData, auto_summary=False)
 
-    CONTROL_AREA_WIDTH = 370
+    CONTROL_AREA_WIDTH = DEFAULT_SIDEBAR_WIDTH
     FIELD_WIDTH = 130
     direction = Setting(0)
     position = Setting(0.0)
@@ -49,13 +53,7 @@ class OWDabam2DSlice(Dabam2DWindowGeometry, OWWidget):
         self._surface = None
         self._recipe = None
 
-        self.controlArea.setMinimumWidth(self.CONTROL_AREA_WIDTH - 40)
-        sidebar = self.controlArea
-        while sidebar.parentWidget() is not None and sidebar.parentWidget() is not self:
-            if isinstance(sidebar, QScrollArea) or isinstance(sidebar.parentWidget(), QSplitter):
-                sidebar.setMinimumWidth(self.CONTROL_AREA_WIDTH)
-                break
-            sidebar = sidebar.parentWidget()
+        size_sidebar(self)
 
         controls = oasysgui.widgetBox(self.controlArea, "Slice")
         form = QFormLayout()
@@ -102,7 +100,7 @@ class OWDabam2DSlice(Dabam2DWindowGeometry, OWWidget):
             self._recipe = getattr(data, "recipe", None)
             self._surface = {"x": data.xx, "y": data.yy, "z": data.zz}
             if self._recipe is None or any(value is None for value in self._surface.values()):
-                path, saved_surface = _legacy_surface(data.surface_data_file)
+                path, saved_surface = read_legacy_surface(data.surface_data_file)
                 if self._recipe is None:
                     self._recipe = SurfaceRecipe(source_path=path, legacy=True)
                 if any(value is None for value in self._surface.values()):
@@ -168,16 +166,6 @@ class OWDabam2DSlice(Dabam2DWindowGeometry, OWWidget):
         self._script.set_code(script)
         self.Outputs.dabam_profile.send(None)
         self.Outputs.height_cut.send(None)
-
-
-def _legacy_surface(file_path):
-    if file_path:
-        path = Path(file_path).expanduser().absolute()
-        try:
-            return str(path), io.read_height_profile(path, center=False)
-        except (OSError, KeyError, TypeError, ValueError):
-            pass
-    return None, None
 
 
 add_widget_parameters_to_module(__name__)

@@ -1,6 +1,24 @@
 """Presentation and standalone replay for DABAM2D catalog entries."""
 
+from datetime import datetime, timezone
 from math import isfinite
+
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import surface_write_line
+
+
+def build_date_label(catalog):
+    statistics = catalog.get("statistics")
+    stamp = statistics.get("build_date") if isinstance(statistics, dict) else None
+    unavailable = "Database build date unavailable"
+    if not isinstance(stamp, str):
+        return unavailable
+    try:
+        built = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return unavailable
+    if built.tzinfo is None:
+        return f"Database built {built:%Y-%m-%d}"
+    return f"Database built {built.astimezone(timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
 
 
 def validate_entries(entries):
@@ -77,6 +95,6 @@ def catalog_script(source, filters, entry, output, fill_nan=False):
                 lines[:0] = ["import numpy as np", ""]
                 lines.append('surface = {**profile, "z": np.where(np.isnan(profile["z"]), 0.0, profile["z"])}')
                 exported = "surface"
-            lines.append(f'io.write_height_profile({str(output)!r}, {exported}, dabam=profile["dabam"], overwrite=True)')
+            lines.append(surface_write_line(output, surface=exported, metadata='profile["dabam"]'))
         lines.extend(["", "viz.plot_height_profile(profile, aspect_ratio=True)", "viz.show()"])
     return "\n".join(lines) + "\n"

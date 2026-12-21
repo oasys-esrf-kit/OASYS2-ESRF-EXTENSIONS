@@ -1,9 +1,7 @@
 """Common controls, preview and export for synthetic DABAM2D maps."""
 
-from pathlib import Path
-
 import numpy as np
-from AnyQt.QtWidgets import QFileDialog, QLabel, QMessageBox
+from AnyQt.QtWidgets import QLabel, QMessageBox
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from orangewidget import gui
@@ -17,14 +15,21 @@ from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessEr
 from oasys2.widget.widget import OWWidget
 from orangecontrib.shadow4.util.python_script import PythonScript
 
-from ...utils.surface_recipe import metadata_script
-from ...utils.surface_statistics import format_height_statistics
-from .._geometry import Dabam2DWindowGeometry
-from .._surface_export import export_tabs, save_and_send
-from .ow_surface_file_reader import _SurfaceControls, _percentile_limits
+from orangecontrib.esrf.dabam2d.utils.surface_controls import (
+    SurfaceControls,
+    add_surface_map_tab,
+    draw_surface_map,
+    percentile_limits,
+    size_sidebar,
+    surface_form,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_export import choose_output_file, export_tabs, output_file, save_and_send
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import metadata_script, surface_write_line
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
-class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, openclass=True):
+class SurfaceGenerator(SurfaceControls, Dabam2DWindowGeometry, OWWidget, openclass=True):
     class Outputs:
         surface_data = Output("Surface Data", OasysSurfaceData, default=True, auto_summary=False)
         thickness_errors_data = Output("Thickness Errors Data", OasysThicknessErrorsData, auto_summary=False)
@@ -37,7 +42,7 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
     def __init__(self):
         super().__init__()
         self._surface = None
-        self._size_sidebar()
+        size_sidebar(self)
         self.tabs_control_area, settings, self._editor = export_tabs(self.controlArea)
         row = oasysgui.widgetBox(settings, "", addSpace=False, orientation="horizontal")
         self._generate_button = gui.button(row, self, "Generate", callback=self.generate)
@@ -57,15 +62,15 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
         self._summary = QLabel()
         self._summary.setWordWrap(True)
         output = oasysgui.widgetBox(settings, "Output")
-        self._form(output).addRow("File path", self._path_field("output_path", self._update_script, self._select_output))
+        surface_form(output).addRow("File path", self._path_field("output_path", self._update_script, self._select_output))
         self._save_button = gui.button(output, self, "Save and Send", callback=self.save_surface, autoDefault=False)
         settings.layout().addWidget(self._summary)
         gui.rubber(settings)
 
         self._tabs = oasysgui.tabWidget(self.mainArea)
-        _, self._image = self._preview_tab("Image")
-        _, self._x_slope = self._preview_tab("X Slope")
-        _, self._y_slope = self._preview_tab("Y Slope")
+        _, self._image = add_surface_map_tab(self._tabs, "Image")
+        _, self._x_slope = add_surface_map_tab(self._tabs, "X Slope")
+        _, self._y_slope = add_surface_map_tab(self._tabs, "Y Slope")
         detail = oasysgui.createTabPage(self._tabs, self.detail_title)
         self._figure = Figure(layout="constrained")
         self._canvas = FigureCanvasQTAgg(self._figure)
@@ -104,8 +109,8 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
         try:
             surface, lines = self._generate(*self._grid())
             z = surface["z"]
-            vmin, vmax = _percentile_limits(z)
-            self._draw_map(self._image, surface["x"], surface["y"], z, "Height [m]",
+            vmin, vmax = percentile_limits(z)
+            draw_surface_map(self._image, surface["x"], surface["y"], z, "Height [m]",
                            colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax))
             self._draw_slopes(surface)
             self._draw_detail(surface)
@@ -124,11 +129,6 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
             raise ValueError("Generate a surface first.")
         return self._surface
 
-    def _output_file(self):
-        if self.output_path.strip():
-            path = Path(self.output_path.strip()).expanduser().absolute()
-            return path if path.suffix else path.with_suffix(".h5")
-
     def _update_script(self):
         if self._surface is None:
             self._script.set_code("# Click Generate to create a reproducible script.")
@@ -142,20 +142,16 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
         if dabam is not None:
             lines.insert(lines.index(""), "from dabam2d.metadata import DabamMetadata")
         lines.extend(metadata_script(dabam))
-        path = self._output_file()
+        path = output_file(self.output_path.strip())
         if path:
-            lines.extend(["", f"io.write_height_profile({str(path)!r}, surface, dabam=metadata, overwrite=True)"])
+            lines.extend(["", surface_write_line(path)])
         lines.extend(["", "viz.plot_height_profile(surface, aspect_ratio=False)", self.detail_script, "viz.show()"])
         self._script.set_code("\n".join(lines) + "\n")
 
     def _select_output(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save as DABAM2D", self.output_path, "HDF5 Files (*.h5 *.hdf5)",
-            options=QFileDialog.DontConfirmOverwrite,
-        )
+        path = choose_output_file(self, self.output_path)
         if path:
-            self.output_path = path
-            self.output_path = str(self._output_file())
+            self.output_path = str(output_file(path.strip()))
             self._update_script()
 
     def save_surface(self):
@@ -163,9 +159,10 @@ class SurfaceGenerator(_SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencl
             QMessageBox.information(self, "DABAM2D", "Click Generate before saving.")
             return
         try:
-            if self._output_file() is None:
+            destination = output_file(self.output_path.strip())
+            if destination is None:
                 self._select_output()
-            destination = self._output_file()
+                destination = output_file(self.output_path.strip())
             if destination is None:
                 return
             if not save_and_send(self, destination, self._surface):

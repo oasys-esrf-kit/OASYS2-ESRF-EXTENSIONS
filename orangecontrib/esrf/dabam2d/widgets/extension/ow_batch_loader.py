@@ -14,13 +14,26 @@ from oasys2.widget import gui as oasysgui
 from oasys2.widget.widget import OWWidget
 from orangecontrib.shadow4.util.python_script import PythonScript
 
-from ...utils.surface_recipe import Dabam2DSurfaceData, Operation, SurfaceRecipe, profile_load_loop
-from ...utils.surface_statistics import format_height_statistics
-from .._geometry import Dabam2DWindowGeometry
-from .ow_surface_file_reader import METROLOGY_FILES, _SurfaceControls, _percentile_limits
+from orangecontrib.esrf.dabam2d.utils.surface_controls import (
+    METROLOGY_FILES,
+    SurfaceControls,
+    add_surface_map_tab,
+    draw_surface_map,
+    percentile_limits,
+    size_sidebar,
+    surface_form,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_recipe import (
+    Dabam2DSurfaceData,
+    Operation,
+    SurfaceRecipe,
+    profile_load_loop,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
+from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
 
-class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
+class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Batch Loader"
     id = "dabam2d_batch_loader"
     description = "Read and apply the same adjustments to several metrology height maps"
@@ -47,7 +60,7 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     def __init__(self):
         super().__init__()
         self._batch = []
-        self._size_sidebar()
+        size_sidebar(self)
 
         input_box = oasysgui.widgetBox(self.controlArea, "Input")
         self._files = QListWidget(input_box)
@@ -57,7 +70,7 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         buttons = oasysgui.widgetBox(input_box, orientation="horizontal")
         gui.button(buttons, self, "Add Files…", callback=self._select_files, autoDefault=False)
         self._remove = gui.button(buttons, self, "Remove", callback=self._remove_file, autoDefault=False)
-        self._add_import_controls(self._form(input_box), self._adjustments_changed)
+        self._add_import_controls(surface_form(input_box), self._adjustments_changed)
 
         self._add_adjustment_controls()
 
@@ -69,9 +82,9 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         gui.rubber(self.controlArea)
 
         self._tabs = oasysgui.tabWidget(self.mainArea)
-        _, self._image = self._preview_tab("Image")
-        self._x_slope_tab, self._x_slope = self._preview_tab("X slope (dz/dx)")
-        self._y_slope_tab, self._y_slope = self._preview_tab("Y slope (dz/dy)")
+        _, self._image = add_surface_map_tab(self._tabs, "Image")
+        self._x_slope_tab, self._x_slope = add_surface_map_tab(self._tabs, "X slope (dz/dx)")
+        self._y_slope_tab, self._y_slope = add_surface_map_tab(self._tabs, "Y slope (dz/dy)")
         script_tab = oasysgui.createTabPage(self._tabs, "Python Script")
         self._script = PythonScript()
         script_tab.layout().addWidget(self._script)
@@ -166,8 +179,8 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
             return
         surface = self._batch[row]
         self._clear_previews()
-        vmin, vmax = _percentile_limits(surface.zz)
-        self._draw_map(
+        vmin, vmax = percentile_limits(surface.zz)
+        draw_surface_map(
             self._image, surface.xx, surface.yy, surface.zz, "Height [m]",
             colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax),
         )
