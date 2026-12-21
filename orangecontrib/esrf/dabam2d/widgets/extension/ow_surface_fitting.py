@@ -31,7 +31,7 @@ from .ow_surface_file_reader import _SurfaceMap, _percentile_limits
 
 class OWDabam2DSurfaceFitting(Dabam2DWindowGeometry, OWWidget):
     name = "Surface Fitting"
-    id = "barc_dabam2d_surface_fitting"
+    id = "dabam2d_surface_fitting"
     description = "Fit a surface and send either the model or the residual"
     icon = "icons/terrain.png"
     priority = 1.5

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from orangewidget.tests.base import WidgetTest
 
 from dabam2d import io
 from dabam2d.metadata import DabamMetadata
+from orangecontrib.esrf.dabam2d.widgets.extension.ow_batch_loader import OWDabam2DBatchLoader
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_file_reader import OWDabam2DSurfaceFileReader
 
 
@@ -79,3 +81,64 @@ class ReaderMetadataTests(WidgetTest):
         self.fields["SCAN_DATE"].clear()
         self.fields["RM"].clear()
         self.check_export(DabamMetadata(DATA_ORIGIN="synthetic"))
+
+    def test_reader_and_batch_rotation_preserve_missing_heights_on_replay(self):
+        self.surface["z"][1, 2] = np.nan
+        self.w.rotate = True
+        self.w.angle_deg = 30.0
+        self.w.output_path = ""
+        self.load("source.h5")
+        heights = self.w._current_surface()["z"]
+        self.assertTrue(np.isnan(heights).any())
+        self.assertTrue(np.isfinite(heights).any())
+
+        reader_replay = {}
+        with patch("dabam2d.viz.show"), patch("dabam2d.viz.plot_height_profile"):
+            exec(self.w._script.get_code(), reader_replay)
+        np.testing.assert_array_equal(reader_replay["surface"]["z"], heights)
+
+        loader = self.create_widget(OWDabam2DBatchLoader)
+        loader.file_paths = [self.w.file_path]
+        loader.rotate = True
+        loader.angle_deg = self.w.angle_deg
+        loader._refresh_files()
+        loader._load.click()
+        batch, = self.get_output(loader.Outputs.surface_batch, widget=loader)
+        np.testing.assert_array_equal(batch.zz, heights)
+
+        batch_replay = {}
+        exec(loader._script.get_code(), batch_replay)
+        np.testing.assert_array_equal(batch_replay["profiles"][0]["z"], heights)
+
+    @patch.object(QMessageBox, "critical", side_effect=AssertionError("Unexpected reader error"))
+    def test_zero_fill_is_applied_only_on_export(self, critical):
+        self.surface["z"][1, 2] = np.nan
+        self.w.rotate = True
+        self.w.angle_deg = 30.0
+        self.load("source.h5")
+        preview = self.w._current_surface()["z"].copy()
+        self.assertTrue(np.isnan(preview).any())
+
+        self.w.save_surface()
+        original = self.get_output(self.w.Outputs.surface_data, widget=self.w)
+        np.testing.assert_array_equal(original.zz, preview)
+
+        self.w.output_path = str(self.path / "zero-filled.h5")
+        self.w.controls.fill_nan.click()
+        self.assertIn("numpy.where", self.w._script.get_code())
+        self.w.save_surface()
+        exported = self.get_output(self.w.Outputs.surface_data, widget=self.w)
+        expected = np.where(np.isnan(preview), 0.0, preview)
+        np.testing.assert_array_equal(self.w._current_surface()["z"], preview)
+        np.testing.assert_array_equal(exported.zz, expected)
+        np.testing.assert_array_equal(io.read_height_profile(self.w.output_path)["z"], expected)
+
+        with patch("dabam2d.viz.show"), patch("dabam2d.viz.plot_height_profile"):
+            namespace = {}
+            exec(self.w._script.get_code(), namespace)
+            np.testing.assert_array_equal(namespace["surface"]["z"], expected)
+            np.testing.assert_array_equal(io.read_height_profile(self.w.output_path)["z"], expected)
+
+            namespace = {}
+            exec(replace(exported.recipe, output_path=None).python_script(), namespace)
+            np.testing.assert_array_equal(namespace["surface"]["z"], expected)

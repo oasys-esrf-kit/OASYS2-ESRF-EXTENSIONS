@@ -39,7 +39,7 @@ def save_and_send(widget, destination, surface, *, recipe=None):
     if recipe is None:
         recipe = SurfaceRecipe(source_path=path, legacy=True, dabam=widget._editor.record())
     try:
-        io.write_height_profile(destination, surface, dabam=recipe.dabam)
+        io.write_height_profile(destination, surface, dabam=recipe.dabam, overwrite=False)
     except FileExistsError:
         answer = QMessageBox.question(
             widget, "Replace file?", f"Replace {destination}?",

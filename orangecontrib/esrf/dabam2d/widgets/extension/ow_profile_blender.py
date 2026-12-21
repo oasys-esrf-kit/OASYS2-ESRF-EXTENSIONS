@@ -9,7 +9,7 @@ from orangewidget.settings import Setting
 from orangewidget.widget import Input, MultiInput, Output
 from silx.gui.colors import Colormap
 
-from dabam2d.profiles import sum_profiles
+from dabam2d.processing import sum_profiles
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
 from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessErrorsData
@@ -29,7 +29,7 @@ HDF5_FILES = "HDF5 Files (*.h5 *.hdf5 *.hdf)"
 
 class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Profile Blender"
-    id = "barc_dabam2d_profile_blender"
+    id = "dabam2d_profile_blender"
     description = "Sum registered metrology height maps on a common grid"
     icon = "icons/blender.png"
     priority = 1.2
@@ -210,7 +210,7 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         except ValueError as error:
             self._script.set_code(f"# DABAM2D metadata — {error}\n")
             return
-        imports = ["from dabam2d import viz", "from dabam2d.profiles import sum_profiles"]
+        imports = ["from dabam2d import viz", "from dabam2d.processing import sum_profiles"]
         if dabam is not None:
             imports.append("from dabam2d.metadata import DabamMetadata")
         lines = []

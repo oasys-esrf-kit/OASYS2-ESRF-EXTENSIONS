@@ -56,7 +56,7 @@ def _build_date_label(catalog):
 
 class OWDabam2DCatalogBrowser(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Catalog Browser"
-    id = "barc_dabam2d_catalog_browser"
+    id = "dabam2d_catalog_browser"
     description = "Search DABAM2D and retrieve a published metrology profile"
     icon = "icons/server-storage.png"
     priority = 0.9

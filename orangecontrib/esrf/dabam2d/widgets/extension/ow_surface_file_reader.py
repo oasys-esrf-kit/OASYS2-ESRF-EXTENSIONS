@@ -144,7 +144,7 @@ class _SurfaceControls:
         if self.flip_y:
             yield processing.flip_surface, {"axis": "y"}
         if self.rotate:
-            yield processing.rotate_surface, {"angle_deg": self.angle_deg, "fill_value": 0.0}
+            yield processing.rotate_surface, {"angle_deg": self.angle_deg}
 
     @staticmethod
     def _draw_map(plot, x, y, values, title, *, colormap=None):
@@ -218,7 +218,7 @@ class _SurfaceControls:
 
 class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     name = "Surface File Reader"
-    id = "barc_dabam2d_surface_file_reader"
+    id = "dabam2d_surface_file_reader"
     description = "Read and adjust a single metrology height map"
     icon = "icons/raw.png"
     priority = 1
@@ -240,6 +240,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
     rotate = Setting(False)
     angle_deg = Setting(0.0)
     output_path = Setting("dabam2d_metrology.h5")
+    fill_nan = Setting(False)
 
     def __init__(self):
         super().__init__()
@@ -266,6 +267,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._form(output).addRow(
             "File path", self._path_field("output_path", self._update_script, self._select_output)
         )
+        gui.checkBox(output, self, "fill_nan", "Replace NaNs with zero on export", callback=self._update_script)
         self._save_button = gui.button(output, self, "Save and Send", callback=self.save_surface, autoDefault=False)
 
         self._summary = QLabel("No surface loaded", settings)
@@ -354,7 +356,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._script.set_code(recipe.python_script())
 
     def _recipe(self, output_path):
-        return SurfaceRecipe(
+        recipe = SurfaceRecipe(
             source_path=str(Path(self.file_path).expanduser().absolute()),
             axes_scale=self.axes_scale,
             height_scale=self.height_scale,
@@ -365,6 +367,9 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             output_path=output_path,
             dabam=self._metadata.record(),
         )
+        if output_path is not None and self.fill_nan:
+            recipe = recipe.append(Operation("replace_nans_with_zero", ()))
+        return recipe
 
     def load_surface(self):
         self._tabs.setCurrentWidget(self._image_tab)
@@ -437,6 +442,8 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
 
             destination = self._output_file().absolute()
             self.output_path = str(destination)
+            if self.fill_nan:
+                surface = {**surface, "z": numpy.where(numpy.isnan(surface["z"]), 0.0, surface["z"])}
             recipe = self._recipe(self.output_path)
             self._script.set_code(recipe.python_script())
             save_and_send(self, destination, surface, recipe=recipe)
