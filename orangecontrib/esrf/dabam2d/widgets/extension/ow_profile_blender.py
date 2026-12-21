@@ -127,8 +127,6 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
             self._refresh_sources(row)
 
     def _refresh_sources(self, row=0):
-        self._editor.setEnabled(False)
-        self._editor.set_record(None)
         self._sources.clear()
         for path in self.file_paths:
             self._add_source(Path(path).name, path)
@@ -145,7 +143,6 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
         self._source_selected(self._sources.currentRow())
         self._preview.setEnabled(bool(count))
         self._save.setEnabled(bool(count))
-        self._editor.setEnabled(bool(count))
         self._invalidate()
 
     def _add_source(self, label, path):

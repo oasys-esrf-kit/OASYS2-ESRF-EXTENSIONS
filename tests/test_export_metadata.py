@@ -92,3 +92,27 @@ class MetadataExportTests(WidgetTest):
         record = DabamMetadata(DATA_ORIGIN="hybrid", USER_REFERENCE="New blend")
         blend._editor.set_record(record)
         self.export_and_replay(blend, record)
+
+    def test_blend_preserves_metadata_until_explicitly_cleared(self):
+        blend = self.create_widget(OWDabam2DProfileBlender)
+        axis = np.arange(2.)
+        path = self.folder / "source.h5"
+        surface = OasysSurfaceData(xx=axis, yy=axis, zz=np.ones((2, 2)), surface_data_file=str(path))
+        signal = blend.Inputs.surface_data
+        self.send_signal(signal, surface, 1, widget=blend)
+        blend._editor.fields["SUBSTRATE"].setText("Si")
+        self.send_signal(signal, surface, 2, widget=blend)
+        self.assertEqual(blend._editor.record(), DabamMetadata(SUBSTRATE="Si"))
+
+        self.send_signal(signal, None, 1, widget=blend)
+        self.send_signal(signal, None, 2, widget=blend)
+        self.assertFalse(blend._save.isEnabled())
+        self.assertEqual(blend._editor.record(), DabamMetadata(SUBSTRATE="Si"))
+
+        self.send_signal(signal, surface, 1, widget=blend)
+        blend._tabs.setCurrentWidget(blend._script_tab)
+        self.assertIn("SUBSTRATE", blend._script.get_code())
+        clear_button = next(b for b in blend._editor.findChildren(QPushButton) if b.text() == "Clear Metadata")
+        clear_button.click()
+        self.assertIsNone(blend._editor.record())
+        self.assertNotIn("SUBSTRATE", blend._script.get_code())
