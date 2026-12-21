@@ -80,7 +80,26 @@ def metadata_text(entry):
 
 
 def catalog_script(source, filters, entry, output, fill_nan=False):
-    """Replay the applied search and retrieve by ID independently of table order."""
+    """Generate a standalone replay of the catalog search and retrieval.
+
+    Parameters
+    ----------
+    source : str or pathlib.Path
+        Catalog URL or local JSON path.
+    filters : dict
+        Keyword arguments for the catalog search.
+    entry : dict or None
+        Selected catalog record. The replay uses its ID.
+    output : str or pathlib.Path or None
+        HDF5 output path. Use None to skip writing.
+    fill_nan : bool, optional
+        Replace missing heights with zero in the exported surface.
+
+    Returns
+    -------
+    str
+        Python script that replays the search and any selected profile.
+    """
     lines = ["from dabam2d import io, viz",
              "from dabam2d.catalog import filter_catalog, load_catalog, load_profile", "",
              f"source = {str(source)!r}", "catalog = load_catalog(source)"]

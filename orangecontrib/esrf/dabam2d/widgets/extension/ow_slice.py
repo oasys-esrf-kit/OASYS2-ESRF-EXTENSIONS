@@ -15,7 +15,7 @@ from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
 from oasys2.widget.util.widget_objects import OasysSurfaceData
 from oasys2.widget.widget import OWWidget
-from orangecontrib.shadow4.util.python_script import PythonScript
+from orangecontrib.esrf.util.python_script import PythonScript
 
 from orangecontrib.esrf.dabam2d.utils.surface_controls import DEFAULT_SIDEBAR_WIDTH, size_sidebar
 from orangecontrib.esrf.dabam2d.utils.surface_recipe import (

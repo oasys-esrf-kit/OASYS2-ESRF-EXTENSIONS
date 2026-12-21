@@ -11,7 +11,24 @@ from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_st
 
 
 def parse_modes(text):
-    """Distinguish a highest mode from an explicit list, including [6]."""
+    """Parse a highest mode number or an explicit list of modes.
+
+    Parameters
+    ----------
+    text : str
+        A positive integer, a comma-separated sequence of distinct positive
+        integers, or a bracketed list such as [6].
+
+    Returns
+    -------
+    int or list of int
+        The highest mode to include, or the specific modes in input order.
+
+    Raises
+    ------
+    ValueError
+        The text is empty or contains invalid or repeated mode numbers.
+    """
     text = text.strip()
     if re.fullmatch(r"[1-9][0-9]*", text):
         return int(text)
@@ -27,6 +44,7 @@ def parse_modes(text):
 
 
 def fit_surfaces(surface, function, arguments):
+    """Return the fit and residual, retaining measured heights outside the fit."""
     fit = getattr(fitting, function)(surface, **arguments)
     # A finite corner outside a circular fit is still a measured height.
     residual_z = surface["z"] - numpy.where(numpy.isfinite(fit["z"]), fit["z"], 0.0)
@@ -34,7 +52,21 @@ def fit_surfaces(surface, function, arguments):
 
 
 def fit_statistics(profile, fit, residual):
-    """Compare all maps on the common finite fit support, in nanometres."""
+    """Compare heights over the common finite fit footprint.
+
+    Parameters
+    ----------
+    profile, fit, residual : dict
+        Surface mappings with z arrays on the same grid, in metres.
+
+    Returns
+    -------
+    count, finite : int
+        Number of common finite samples and number of finite input samples.
+    rows : sequence of tuple
+        PV, P99–P1, and RMS about the mean in nanometres, for the input,
+        fit, and residual in that order. Empty if there are no common samples.
+    """
     finite = numpy.isfinite(profile["z"])
     valid = finite & numpy.isfinite(fit["z"]) & numpy.isfinite(residual["z"])
     count = int(valid.sum())
@@ -46,6 +78,7 @@ def fit_statistics(profile, fit, residual):
 
 
 def calculate_fit(surface, function, arguments):
+    """Prepare the fitted surface, residual, and display diagnostics."""
     fit, residual = fit_surfaces(surface, function, arguments)
     statistics = fit_statistics(surface, fit, residual)
     summary = format_height_statistics(surface["z"])
@@ -53,6 +86,30 @@ def calculate_fit(surface, function, arguments):
 
 
 def fitting_script(source, function, arguments, selected, output, fill_nan, *, dabam=None, center=True):
+    """Generate a standalone script that reproduces a fit.
+
+    Parameters
+    ----------
+    source, output : str or pathlib.Path or None
+        Saved input and destination HDF5 paths. Skip writing if output is None.
+    function : str
+        Name of the fitting function in dabam2d.fitting.
+    arguments : dict
+        Keyword arguments for the fitting function.
+    selected : {'fit', 'residual'}
+        Surface to export.
+    fill_nan : bool
+        Replace missing heights with zero in the exported surface.
+    dabam : DabamMetadata or None, optional
+        Contributor metadata for the output.
+    center : bool, optional
+        Subtract the mean of each input coordinate axis when loading.
+
+    Returns
+    -------
+    str
+        Python script, or a comment if the input has no saved path.
+    """
     if source is None:
         return "# A standalone replay requires the upstream saved surface file.\n"
 

@@ -24,7 +24,27 @@ def blend_script_problem(file_paths, batch, individual):
 
 
 def blending_script(file_paths, batch, individual, *, domain, output, dabam):
-    """Keep saved profile origins and replay the recorded settings for batch sources."""
+    """Generate a standalone script for the selected blend.
+
+    Parameters
+    ----------
+    file_paths : sequence of str or pathlib.Path
+        Directly selected surface files. Their stored origins are preserved.
+    batch, individual : sequence of OasysSurfaceData or None
+        Batch and individual inputs. Unsaved batch profiles use the settings
+        in their recipes. None entries are skipped.
+    domain : {'intersection', 'union'}
+        Output domain for the registered sum.
+    output : str or pathlib.Path or None
+        HDF5 output path. Use None to skip writing.
+    dabam : DabamMetadata or None
+        Contributor metadata for the blended surface.
+
+    Returns
+    -------
+    str
+        Python script that loads, blends, and plots the profiles.
+    """
     files = [str(Path(path).expanduser().absolute()) for path in file_paths]
     connected = (surface for surface in (*batch, *individual) if surface is not None)
     imports = ["from dabam2d import io, viz", "from dabam2d.processing import sum_profiles"]

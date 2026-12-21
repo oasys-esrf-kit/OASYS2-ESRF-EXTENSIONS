@@ -15,7 +15,7 @@ from oasys2.widget import gui as oasysgui
 from oasys2.widget.gui import Styles
 from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessErrorsData
 from oasys2.widget.widget import OWWidget
-from orangecontrib.shadow4.util.python_script import PythonScript
+from orangecontrib.esrf.util.python_script import PythonScript
 
 from orangecontrib.esrf.dabam2d.utils.surface_calculation import SurfaceCalculation
 from orangecontrib.esrf.dabam2d.utils.surface_analysis import SurfaceAnalysisInput
