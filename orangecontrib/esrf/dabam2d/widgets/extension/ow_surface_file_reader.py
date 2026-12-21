@@ -76,7 +76,13 @@ class _SurfaceControls:
                 break
             sidebar = sidebar.parentWidget()
 
-    def _add_scaling_controls(self, form, callback):
+    def _add_import_controls(self, form, callback):
+        origin = gui.comboBox(
+            None, self, "coordinate_origin",
+            items=["Preserve file coordinates", "Center X and Y"], callback=callback,
+        )
+        origin.setToolTip("Centering subtracts the mean of each coordinate axis.")
+        form.addRow("Coordinate origin", origin)
         for setting, label in (("height_scale", "Height scaling"), ("axes_scale", "Coordinate scaling")):
             field = oasysgui.widgetBox(None, orientation="horizontal")
             self._number(field, setting, None, float, callback)
@@ -231,6 +237,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
     file_path = Setting("")
     height_scale = Setting(1.0)
     axes_scale = Setting(1.0)
+    coordinate_origin = Setting(0)
     fill_nans = Setting(False)
     fill_radius = Setting(2)
     subtract_minimum = Setting(False)
@@ -255,7 +262,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         input_box = oasysgui.widgetBox(settings, "Input")
         input_form = self._form(input_box)
         input_form.addRow("File path", self._path_field("file_path", self._input_changed, self._select_input))
-        self._add_scaling_controls(input_form, self._scaling_changed)
+        self._add_import_controls(input_form, self._import_settings_changed)
         gui.button(input_box, self, "Load", callback=self.load_surface, autoDefault=False)
 
         self._add_adjustment_controls(settings)
@@ -302,7 +309,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
         self._metadata.setEnabled(False)
         self._adjustments_changed()
 
-    def _scaling_changed(self):
+    def _import_settings_changed(self):
         if self._loaded_surface is None:
             self._update_script()
         else:
@@ -357,6 +364,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
             source_path=str(Path(self.file_path).expanduser().absolute()),
             axes_scale=self.axes_scale,
             height_scale=self.height_scale,
+            center=bool(self.coordinate_origin),
             operations=tuple(
                 Operation(operation.__name__, tuple(arguments.items()))
                 for operation, arguments in self._operations()
@@ -382,6 +390,7 @@ class OWDabam2DSurfaceFileReader(_SurfaceControls, Dabam2DWindowGeometry, OWWidg
                 Path(self.file_path).expanduser(),
                 axes_scale=self.axes_scale,
                 height_scale=self.height_scale,
+                center=bool(self.coordinate_origin),
             )
         except Exception as error:
             self._input_changed()

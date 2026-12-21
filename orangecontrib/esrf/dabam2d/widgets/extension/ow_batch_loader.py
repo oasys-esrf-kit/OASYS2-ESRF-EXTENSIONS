@@ -34,6 +34,7 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     file_paths = Setting([])
     height_scale = Setting(1.0)
     axes_scale = Setting(1.0)
+    coordinate_origin = Setting(0)
     fill_nans = Setting(False)
     fill_radius = Setting(2)
     subtract_minimum = Setting(False)
@@ -56,7 +57,7 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         buttons = oasysgui.widgetBox(input_box, orientation="horizontal")
         gui.button(buttons, self, "Add Files…", callback=self._select_files, autoDefault=False)
         self._remove = gui.button(buttons, self, "Remove", callback=self._remove_file, autoDefault=False)
-        self._add_scaling_controls(self._form(input_box), self._adjustments_changed)
+        self._add_import_controls(self._form(input_box), self._adjustments_changed)
 
         self._add_adjustment_controls()
 
@@ -122,7 +123,10 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         paths = [str(Path(path).expanduser().absolute()) for path in self.file_paths]
         operations = tuple(Operation(function.__name__, tuple(args.items())) for function, args in self._operations())
         lines = ["from dabam2d import io, processing", ""]
-        lines.extend(profile_load_loop(paths, self.axes_scale, self.height_scale, operations, initialize=True))
+        lines.extend(profile_load_loop(
+            paths, self.axes_scale, self.height_scale, operations,
+            center=bool(self.coordinate_origin), initialize=True,
+        ))
         lines.append("")
         self._script.set_code("\n".join(lines))
 
@@ -130,11 +134,14 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         self._adjustments_changed()
         operations = tuple(self._operations())
         recipes = tuple(Operation(function.__name__, tuple(args.items())) for function, args in operations)
+        center = bool(self.coordinate_origin)
         batch = []
         for filename in self.file_paths:
             path = Path(filename).expanduser().absolute()
             try:
-                surface = io.read_height_profile(path, axes_scale=self.axes_scale, height_scale=self.height_scale)
+                surface = io.read_height_profile(
+                    path, axes_scale=self.axes_scale, height_scale=self.height_scale, center=center,
+                )
                 for function, args in operations:
                     surface = function(surface, **args)
             except (OSError, ValueError, TypeError) as error:
@@ -144,7 +151,7 @@ class OWDabam2DBatchLoader(_SurfaceControls, Dabam2DWindowGeometry, OWWidget):
                 xx=surface["x"], yy=surface["y"], zz=surface["z"], meta=surface.get("meta"),
                 recipe=SurfaceRecipe(
                     source_path=str(path), axes_scale=self.axes_scale,
-                    height_scale=self.height_scale, operations=recipes,
+                    height_scale=self.height_scale, operations=recipes, center=center,
                 ),
             ))
         if batch:

@@ -56,7 +56,7 @@ class ReaderMetadataTests(WidgetTest):
         self.fields["USER_REFERENCE"].setText("O'Brien – test")
         self.w.transpose = True
         self.w.axes_scale = 1e-3
-        self.w._scaling_changed()
+        self.w._import_settings_changed()
         self.check_export(DabamMetadata(OPTIC="lens", RM=-50e-6, THICK=0,
                                         USER_REFERENCE="O'Brien – test", DATA_ORIGIN="hybrid"))
         self.form.set_record(None)

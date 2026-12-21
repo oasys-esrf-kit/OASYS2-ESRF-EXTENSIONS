@@ -181,7 +181,7 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
     def _replay_settings(surface):
         recipe = getattr(surface, "recipe", None)
         if not surface.surface_data_file and recipe and recipe.source_path and not recipe.legacy:
-            return recipe.axes_scale, recipe.height_scale, recipe.operations
+            return recipe.axes_scale, recipe.height_scale, recipe.operations, recipe.center
         return None
 
     def _output_changed(self):
@@ -228,7 +228,10 @@ class OWDabam2DProfileBlender(_SurfaceControls, Dabam2DWindowGeometry, OWWidget)
                 if lines:
                     lines.append("")
                 paths = [surface.recipe.source_path for surface in surfaces]
-                lines.extend(profile_load_loop(paths, *settings, initialize=not lines))
+                axes_scale, height_scale, operations, center = settings
+                lines.extend(profile_load_loop(
+                    paths, axes_scale, height_scale, operations, center=center, initialize=not lines,
+                ))
                 continue
 
             if not lines:

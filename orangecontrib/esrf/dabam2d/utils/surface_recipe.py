@@ -28,6 +28,7 @@ class SurfaceRecipe:
     output_path: str | None = None
     legacy: bool = False
     dabam: DabamMetadata | None = None
+    center: bool = False
 
     def append(self, operation):
         return replace(self, operations=(*self.operations, operation))
@@ -51,7 +52,7 @@ class SurfaceRecipe:
         else:
             lines.append(
                 f"surface = io.read_height_profile({self.source_path!r}, "
-                f"axes_scale={self.axes_scale!r}, height_scale={self.height_scale!r})"
+                f"axes_scale={self.axes_scale!r}, height_scale={self.height_scale!r}, center={self.center!r})"
             )
         lines.extend(operation.script_line() for operation in self.operations)
         lines.append("")
@@ -79,7 +80,7 @@ def metadata_script(record, *, target="surface"):
     return lines
 
 
-def profile_load_loop(paths, axes_scale, height_scale, operations, *, initialize):
+def profile_load_loop(paths, axes_scale, height_scale, operations, *, center, initialize):
     """Generate a top-level loop that appends identically treated profiles."""
     lines = ["paths = [", *(f"    {path!r}," for path in paths), "]", ""]
     if initialize:
@@ -87,7 +88,7 @@ def profile_load_loop(paths, axes_scale, height_scale, operations, *, initialize
     lines.extend((
         "for path in paths:",
         f"    surface = io.read_height_profile(path, axes_scale={axes_scale!r}, "
-        f"height_scale={height_scale!r})",
+        f"height_scale={height_scale!r}, center={center!r})",
         *(f"    {operation.script_line()}" for operation in operations),
         "    profiles.append(surface)",
     ))
