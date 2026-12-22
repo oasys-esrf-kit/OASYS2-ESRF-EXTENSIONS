@@ -23,12 +23,13 @@ class BrowserTests(WidgetTest):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
-        for optic, pitch in (("mirror", 0.01), ("lens", 0.001)):
+        for optic, pitch, origin in (("mirror", 0.01, "synthetic"), ("lens", 0.001, None)):
             x, y = np.arange(6) * pitch, np.arange(4) * pitch
             z = y[:, None] + x
             z[0, 0] = np.nan
             io.write_height_profile(self.folder / f"{optic}.h5", dict(x=x, y=y, z=z),
-                                    dabam=DabamMetadata(OPTIC=optic, RM=-0.1, FACILITY="A & B"))
+                                    dabam=DabamMetadata(OPTIC=optic, RM=-0.1, FACILITY="A & B",
+                                                        DATA_ORIGIN=origin))
         build_catalog(self.folder)
         self.source = str(self.folder / "dabam2d-summary.json")
         self.widget = self.create_widget(OWDabam2DCatalogBrowser, stored_settings={
@@ -152,6 +153,37 @@ class BrowserTests(WidgetTest):
         w.reset_filters()
         self.assertEqual(w._table.rowCount(), 2)
         self.assertFalse(w._retrieve.isEnabled())
+
+    def test_data_type_column_and_filter(self):
+        w = self.widget
+        w.retrieve_database()
+        self.wait()
+        column = w._table.columnCount() - 1
+        self.assertEqual(w._table.horizontalHeaderItem(column - 1).text(), "Facility")
+        self.assertEqual(w._table.horizontalHeaderItem(column).text(), "Data type")
+        self.assertEqual(w._table.item(0, column).text(), "—")
+        self.assertEqual(w._table.item(1, column).text(), "synthetic")
+
+        check, menu = w._fields["data_origin"]
+        grid = w._filter_box.layout().itemAt(0).layout()
+        height_rms, *_ = w._fields["height_rms"]
+        height_row = grid.getItemPosition(grid.indexOf(height_rms))[0]
+        self.assertIs(grid.itemAtPosition(height_row + 1, 0).widget(), check)
+        self.assertFalse(menu.isEnabled())
+        self.assertEqual([menu.itemText(index) for index in range(menu.count())],
+                         ["experimental", "hybrid", "synthetic"])
+        check.click()
+        menu.setCurrentText("synthetic")
+        w.apply_filters()
+        self.assertEqual(w._table.rowCount(), 1)
+        self.assertEqual(w._table.item(0, column).text(), "synthetic")
+        namespace = {}
+        exec(w._script.get_code(), namespace)
+        self.assertEqual([entry["id"] for entry in namespace["matches"]], ["mirror.h5"])
+
+        w.reset_filters()
+        self.assertEqual(w._table.rowCount(), 2)
+        self.assertFalse(menu.isEnabled())
 
     @patch("orangecontrib.esrf.dabam2d.widgets.extension.ow_catalog_browser.load_catalog")
     def test_explicit_retrieval_only(self, load):

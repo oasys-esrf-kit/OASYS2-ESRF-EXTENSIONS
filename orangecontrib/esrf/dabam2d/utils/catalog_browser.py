@@ -43,6 +43,16 @@ def validate_entries(entries):
                 raise ValueError(f"{identifier} has an invalid dimension or statistic.")
 
 
+def catalog_row_values(entry):
+    """Return table values with dimensions in millimetres and RMS in nanometres."""
+    rms = (entry.get("HEIGHT") or {}).get("RMS")
+    values = [entry.get(key) for key in ("id", "OPTIC", "SURFACE_SHAPE", "SUBSTRATE", "RM", "RS")]
+    for value, factor in ((entry.get("WIDTH"), 1e3), (entry.get("LENGTH"), 1e3), (rms, 1e9)):
+        values.append(None if value is None else value * factor)
+    values.extend((entry.get("FACILITY"), entry.get("DATA_ORIGIN")))
+    return values
+
+
 def metadata_text(entry):
     """Align the catalog fields and map statistics for the Results font."""
     lines = [f"Profile: {entry['id']}", ""]

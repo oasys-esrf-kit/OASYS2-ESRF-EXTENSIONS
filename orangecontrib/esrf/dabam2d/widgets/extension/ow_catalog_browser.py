@@ -25,6 +25,7 @@ from orangecontrib.esrf.util.python_script import PythonScript
 
 from orangecontrib.esrf.dabam2d.utils.catalog_browser import (
     build_date_label,
+    catalog_row_values,
     catalog_script,
     metadata_text,
     validate_entries,
@@ -102,11 +103,12 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
 
         self._tabs = oasysgui.tabWidget(self.mainArea)
         catalog_tab = oasysgui.createTabPage(self._tabs, "Catalog")
-        self._table = QTableWidget(0, 10)
-        self._table.setHorizontalHeaderLabels([
+        headers = [
             "ID", "Optic", "Shape", "Substrate", "RM [m]", "RS [m]",
-            "Width [mm]", "Length [mm]", "RMS [nm]", "Facility",
-        ])
+            "Width [mm]", "Length [mm]", "RMS [nm]", "Facility", "Data type",
+        ]
+        self._table = QTableWidget(0, len(headers))
+        self._table.setHorizontalHeaderLabels(headers)
         self._table.setSelectionMode(QAbstractItemView.SingleSelection)
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -142,14 +144,7 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
             ("surface_shape", "Surface shape", metadata.SURFACE_SHAPES),
             ("substrate", "Substrate", ("Al", "Be", "C*", "Si", "Ge", "SiC", "SU-8")),
         )):
-            check = QCheckBox(label)
-            menu = QComboBox()
-            menu.addItems(options)
-            menu.setEnabled(False)
-            check.toggled.connect(menu.setEnabled)
-            grid.addWidget(check, row, 0)
-            grid.addWidget(menu, row, 1, 1, 2)
-            self._fields[key] = (check, menu)
+            self._add_choice_filter(grid, row, key, label, options)
         for column, title in enumerate(("Min [m]", "Max [m]"), 1):
             grid.addWidget(QLabel(title), 3, column)
         for row, (key, label) in enumerate((("rm", "RM"), ("rs", "RS"), ("width", "Width"),
@@ -163,9 +158,20 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
                 check.toggled.connect(field.setEnabled)
                 grid.addWidget(field, row, column)
             self._fields[key] = (check, *bounds)
+        self._add_choice_filter(grid, grid.rowCount(), "data_origin", "Data type", sorted(metadata.DATA_ORIGINS))
         actions = oasysgui.widgetBox(self._filter_box, orientation="horizontal")
         gui.button(actions, self, "Reset Filters", callback=self.reset_filters, autoDefault=False)
         gui.button(actions, self, "Apply Filters", callback=self.apply_filters, autoDefault=False)
+
+    def _add_choice_filter(self, grid, row, key, label, options):
+        check = QCheckBox(label)
+        menu = QComboBox()
+        menu.addItems(options)
+        menu.setEnabled(False)
+        check.toggled.connect(menu.setEnabled)
+        grid.addWidget(check, row, 0)
+        grid.addWidget(menu, row, 1, 1, 2)
+        self._fields[key] = (check, menu)
 
     def _change_mode(self, local):
         self.local = local
@@ -277,12 +283,7 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         self._select_entry()
         self._table.setRowCount(len(entries))
         for row, entry in enumerate(entries):
-            rms = (entry.get("HEIGHT") or {}).get("RMS")
-            values = [entry.get(key) for key in ("id", "OPTIC", "SURFACE_SHAPE", "SUBSTRATE", "RM", "RS")]
-            for value, factor in ((entry.get("WIDTH"), 1e3), (entry.get("LENGTH"), 1e3), (rms, 1e9)):
-                values.append(None if value is None else value * factor)
-            values.append(entry.get("FACILITY"))
-            for column, value in enumerate(values):
+            for column, value in enumerate(catalog_row_values(entry)):
                 item = QTableWidgetItem()
                 item.setData(Qt.DisplayRole, "—" if value is None else value)
                 if column == 0:
