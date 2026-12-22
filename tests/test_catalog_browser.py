@@ -180,6 +180,8 @@ class BrowserTests(WidgetTest):
         self.assertEqual(lens_path.read_bytes(), b"existing file")
         self.assertIs(self.get_output(w.Outputs.surface_data), single)
         self.assertIsNone(self.get_output(w.Outputs.surface_batch))
+        thickness = self.get_output(w.Outputs.thickness_errors_data)
+        self.assertEqual(thickness.thickness_error_profile_data_files, [single.surface_data_file])
 
         with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes) as question:
             w._save.click()
@@ -188,10 +190,12 @@ class BrowserTests(WidgetTest):
         self.assertIn("lens.h5", question.call_args.args[2])
         self.assertEqual(set(self.output.iterdir()), {self.output / "mirror.h5", lens_path})
         self.assertIsNone(self.get_output(w.Outputs.surface_data))
-        self.assertIsNone(self.get_output(w.Outputs.thickness_errors_data))
         batch = self.get_output(w.Outputs.surface_batch)
-        self.assertEqual([data.surface_data_file for data in batch],
-                         [str(self.output / "mirror.h5"), str(lens_path)])
+        expected_paths = [str(self.output / "mirror.h5"), str(lens_path)]
+        self.assertEqual([data.surface_data_file for data in batch], expected_paths)
+        thickness = self.get_output(w.Outputs.thickness_errors_data)
+        self.assertIsInstance(thickness, OasysThicknessErrorsData)
+        self.assertEqual(thickness.thickness_error_profile_data_files, expected_paths)
         for data in batch:
             self.assertIsInstance(data, Dabam2DSurfaceData)
             saved = io.read_height_profile(data.surface_data_file, center=False)
@@ -285,6 +289,7 @@ class BrowserTests(WidgetTest):
         self.assertEqual(set(self.output.iterdir()), {lens_path})
         self.assertIsNone(self.get_output(w.Outputs.surface_batch))
         self.assertIsNone(self.get_output(w.Outputs.surface_data))
+        self.assertIsNone(self.get_output(w.Outputs.thickness_errors_data))
 
     def test_bounds_and_reset(self):
         w = self.widget

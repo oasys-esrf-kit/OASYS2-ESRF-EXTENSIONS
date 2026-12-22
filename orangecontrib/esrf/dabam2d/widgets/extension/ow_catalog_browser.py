@@ -8,7 +8,7 @@ import numpy as np
 from AnyQt.QtCore import QSignalBlocker, Qt
 from AnyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QRadioButton, QStackedWidget, QTableWidget, QTableWidgetItem, QPlainTextEdit,
+    QLineEdit, QRadioButton, QStackedWidget, QTableWidget, QTableWidgetItem, QPlainTextEdit,
 )
 from orangewidget import gui
 from orangewidget.settings import Setting
@@ -26,7 +26,6 @@ from orangecontrib.esrf.util.python_script import PythonScript
 
 from orangecontrib.esrf.dabam2d.utils.catalog_browser import (
     build_date_label,
-    catalog_destinations,
     catalog_row_values,
     catalog_script,
     metadata_text,
@@ -43,7 +42,11 @@ from orangecontrib.esrf.dabam2d.utils.surface_controls import (
     size_sidebar,
     surface_form,
 )
-from orangecontrib.esrf.dabam2d.utils.surface_export import choose_output_file
+from orangecontrib.esrf.dabam2d.utils.surface_export import (
+    batch_destinations,
+    choose_output_file,
+    confirm_batch_overwrite,
+)
 from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics
 from orangecontrib.esrf.dabam2d.utils.widget_geometry import Dabam2DWindowGeometry
 
@@ -448,43 +451,30 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         try:
             if len(entries) == 1:
                 path = self._resolve_output(self.output_path.strip())
-                paths = catalog_destinations(path.parent, [path.name])
+                paths = batch_destinations(path.parent, [path.name])
             else:
-                paths = catalog_destinations(self._resolve_output(self.output_folder.strip()),
-                                             [entry["path"] for entry in entries])
-            existing = [path for path in paths if path.exists() or path.is_symlink()]
-            if existing and not self._confirm_overwrite(existing):
+                paths = batch_destinations(self._resolve_output(self.output_folder.strip()),
+                                           [entry["path"] for entry in entries])
+            replace = confirm_batch_overwrite(self, paths)
+            if replace is None:
                 return
-            batch = save_catalog_profiles(profiles, paths, replace=set(existing), fill_nan=self.fill_nan)
+            batch = save_catalog_profiles(profiles, paths, replace=replace, fill_nan=self.fill_nan)
         except (OSError, ValueError, TypeError) as error:
             self._show_error(error)
             return
         self._update_script()
+        self.Outputs.thickness_errors_data.send(OasysThicknessErrorsData(
+            thickness_error_profile_data_files=[surface.surface_data_file for surface in batch],
+        ))
         if len(batch) == 1:
             surface, = batch
             self.Outputs.surface_batch.send(None)
             self.Outputs.surface_data.send(surface)
-            self.Outputs.thickness_errors_data.send(
-                OasysThicknessErrorsData(thickness_error_profile_data_files=[surface.surface_data_file]),
-            )
             self.setStatusMessage("Saved and sent")
         else:
             self.Outputs.surface_data.send(None)
-            self.Outputs.thickness_errors_data.send(None)
             self.Outputs.surface_batch.send(batch)
             self.setStatusMessage(f"Saved and sent {len(batch)} profiles")
-
-    def _confirm_overwrite(self, paths):
-        if len(paths) == 1:
-            title = "Replace file?"
-            prompt = f"Replace {paths[0]}?"
-        else:
-            title = "Replace files?"
-            names = "\n".join(path.name for path in paths)
-            prompt = f"Replace these files in {paths[0].parent}?\n\n{names}"
-        return QMessageBox.question(
-            self, title, prompt, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-        ) == QMessageBox.Yes
 
 
 add_widget_parameters_to_module(__name__)

@@ -3,12 +3,11 @@
 from datetime import datetime, timezone
 from math import isfinite
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from dabam2d import io
 from dabam2d.catalog import load_profile
+from orangecontrib.esrf.dabam2d.utils.surface_export import write_surface_batch
 from orangecontrib.esrf.dabam2d.utils.surface_recipe import Dabam2DSurfaceData, SurfaceRecipe, surface_write_line
 
 
@@ -113,45 +112,17 @@ def retrieve_profiles(source, entries):
     return loaded
 
 
-def catalog_destinations(folder, filenames):
-    """Validate the destination paths in the selected output folder."""
-    folder = Path(folder).expanduser().absolute()
-    if not folder.is_dir():
-        raise ValueError(f"Select an existing output folder: {folder}")
-    paths = [folder / filename for filename in filenames]
-    if len(set(paths)) != len(paths):
-        raise ValueError("The selected profiles have duplicate filenames.")
-    for path in paths:
-        if path.is_dir():
-            raise ValueError(f"A directory already exists at {path}.")
-    return paths
-
-
 def save_catalog_profiles(profiles, destinations, *, replace, fill_nan):
     """Save profiles and return their file-backed OASYS surface data."""
+    if fill_nan:
+        profiles = [{**profile, "z": np.where(np.isnan(profile["z"]), 0.0, profile["z"])} for profile in profiles]
+    write_surface_batch(profiles, destinations, replace=replace)
     batch = []
-    # Finish writing all HDF5 files before replacing any existing copies.
-    with TemporaryDirectory(dir=destinations[0].parent, prefix=".dabam2d-") as directory:
-        staging = Path(directory)
-        for profile, path in zip(profiles, destinations, strict=True):
-            surface = profile
-            if fill_nan:
-                surface = {**profile, "z": np.where(np.isnan(profile["z"]), 0.0, profile["z"])}
-            metadata = surface["dabam"]
-            try:
-                io.write_height_profile(staging / path.name, surface, dabam=metadata, overwrite=False)
-            except (OSError, ValueError, TypeError) as error:
-                raise ValueError(f"Could not save {path.name}: {error}") from error
-            batch.append(Dabam2DSurfaceData(
-                xx=surface["x"], yy=surface["y"], zz=surface["z"], surface_data_file=str(path),
-                meta=surface.get("meta"), recipe=SurfaceRecipe(source_path=str(path), legacy=True, dabam=metadata),
-            ))
-        for path in destinations:
-            pending = staging / path.name
-            if path in replace:
-                pending.replace(path)
-            else:
-                path.hardlink_to(pending)
+    for profile, path in zip(profiles, destinations, strict=True):
+        batch.append(Dabam2DSurfaceData(
+            xx=profile["x"], yy=profile["y"], zz=profile["z"], surface_data_file=str(path),
+            meta=profile.get("meta"), recipe=SurfaceRecipe(source_path=str(path), legacy=True, dabam=profile["dabam"]),
+        ))
     return batch
 
 

@@ -1,6 +1,7 @@
 """Common sidebar and HDF5 output for DABAM2D Save and Send widgets."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy
 from AnyQt.QtWidgets import QFileDialog, QMessageBox, QScrollArea
@@ -39,6 +40,61 @@ def suggest_output_file(filename, source, suffix):
 
 def overwrites_source(destination, source):
     return destination is not None and source is not None and destination.resolve() == source.resolve()
+
+
+def batch_destinations(folder, filenames, *, sources=()):
+    """Validate the destination paths in the selected output folder."""
+    folder = Path(folder).expanduser().absolute()
+    if not folder.is_dir():
+        raise ValueError(f"Select an existing output folder: {folder}")
+    paths = [folder / filename for filename in filenames]
+    if len(set(paths)) != len(paths):
+        raise ValueError("The selected profiles have duplicate filenames.")
+    source_paths = {source.resolve() for source in sources}
+    existing_sources = [source for source in sources if source.exists()]
+    for path in paths:
+        if path.is_dir():
+            raise ValueError(f"A directory already exists at {path}.")
+        if source_paths and (path.resolve() in source_paths or
+                             (path.exists() and any(path.samefile(source) for source in existing_sources))):
+            raise ValueError(UPSTREAM_OUTPUT_ERROR)
+    return paths
+
+
+def confirm_batch_overwrite(widget, paths):
+    """Confirm existing files together and return the approved replacements."""
+    existing = [path for path in paths if path.exists() or path.is_symlink()]
+    if not existing:
+        return set()
+    if len(existing) == 1:
+        title = "Replace file?"
+        prompt = f"Replace {existing[0]}?"
+    else:
+        title = "Replace files?"
+        names = "\n".join(path.name for path in existing)
+        prompt = f"Replace these files in {existing[0].parent}?\n\n{names}"
+    if QMessageBox.question(
+        widget, title, prompt, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+    ) == QMessageBox.Yes:
+        return set(existing)
+    return None
+
+
+def write_surface_batch(profiles, destinations, *, replace):
+    """Write all profiles before publishing any of their destinations."""
+    with TemporaryDirectory(dir=destinations[0].parent, prefix=".dabam2d-") as directory:
+        staging = Path(directory)
+        for profile, path in zip(profiles, destinations, strict=True):
+            try:
+                io.write_height_profile(staging / path.name, profile, dabam=profile.get("dabam"), overwrite=False)
+            except (OSError, ValueError, TypeError) as error:
+                raise ValueError(f"Could not save {path.name}: {error}") from error
+        for path in destinations:
+            pending = staging / path.name
+            if path in replace:
+                pending.replace(path)
+            else:
+                path.hardlink_to(pending)
 
 
 def export_tabs(control_area):
