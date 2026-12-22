@@ -43,8 +43,8 @@ class OWDabam2DProfileBlender(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     keywords = ["dabam2d", "blend", "sum", "metrology", "surface"]
 
     class Inputs:
-        surface_data = MultiInput("Surface Data", OasysSurfaceData, default=True, auto_summary=False)
-        surface_batch = Input("Surface Batch", list, auto_summary=False)
+        surface_data = MultiInput("Surface Data", OasysSurfaceData, auto_summary=False)
+        surface_batch = Input("Surface Batch", list, default=True, auto_summary=False)
 
     class Outputs:
         surface_data = Output("Surface Data", OasysSurfaceData, default=True, auto_summary=False)

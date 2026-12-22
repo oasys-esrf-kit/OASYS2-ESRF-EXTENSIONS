@@ -3,9 +3,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
-from AnyQt.QtCore import Qt
+from AnyQt.QtCore import QItemSelectionModel, Qt
 from AnyQt.QtTest import QTest
 from AnyQt.QtWidgets import QMessageBox
+from orangecanvas.registry import WidgetDescription
+from orangecanvas.scheme import Scheme
 from orangewidget.tests.base import WidgetTest
 
 from dabam2d import io, viz
@@ -14,6 +16,7 @@ from dabam2d.metadata import DabamMetadata
 from oasys2.widget.util.widget_objects import OasysThicknessErrorsData
 from orangecontrib.esrf.dabam2d.utils.surface_recipe import Dabam2DSurfaceData
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_catalog_browser import OFFICIAL_CATALOG, OWDabam2DCatalogBrowser
+from orangecontrib.esrf.dabam2d.widgets.extension.ow_profile_blender import OWDabam2DProfileBlender
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_slice import OWDabam2DSlice
 
 
@@ -32,21 +35,24 @@ class BrowserTests(WidgetTest):
                                                         DATA_ORIGIN=origin))
         build_catalog(self.folder)
         self.source = str(self.folder / "dabam2d-summary.json")
+        self.output = self.folder / "output"
+        self.output.mkdir()
         self.widget = self.create_widget(OWDabam2DCatalogBrowser, stored_settings={
-            "local": True, "catalog_path": self.source, "output_path": "", "automatic_name": True,
+            "local": True, "catalog_path": self.source, "output_folder": str(self.output),
         })
         self.errors = []
         self.widget._show_error = self.errors.append
 
-    def wait(self):
+    def wait(self, *, errors=False):
         for _ in range(250):
             QTest.qWait(10)
             if self.widget._watcher is None:
                 break
         self.assertIsNone(self.widget._watcher)
-        self.assertFalse(self.errors, self.errors)
+        if not errors:
+            self.assertFalse(self.errors, self.errors)
 
-    def test_select_retrieve_replay_send_and_invalidate(self):
+    def test_select_retrieve_replay_and_send_single(self):
         w = self.widget
         w.show()
         self.assertEqual(w._table.rowCount(), 0)
@@ -55,28 +61,25 @@ class BrowserTests(WidgetTest):
         self.assertEqual(w._table.rowCount(), 2)
         w._table.sortItems(6, Qt.DescendingOrder)
         w._table.selectRow(0)
-        self.assertEqual(w._entry["OPTIC"], "mirror")
         self.assertTrue(w._metadata.isReadOnly())
         self.assertFalse(hasattr(w, "_editor"))
         self.assertIn("A & B", w._metadata.toPlainText())
-        self.assertIsNone(w._profile)
-        with patch.object(QMessageBox, "information") as message:
-            w._save.click()
-        message.assert_called_once()
+        self.assertFalse(w._loaded)
+        self.assertFalse(w._save.isEnabled())
         w._retrieve.click()
         self.wait()
-        self.assertEqual(w.output_path, "mirror.h5")
+        _, profile = w._loaded[0]
         self.assertEqual(w._tabs.currentWidget(), w._image_tab)
         self.assertEqual(w._image.getActiveImage().getColormap().getName(), "viridis")
         for plot in (w._x_slope, w._y_slope):
             self.assertEqual(plot.getActiveImage().getColormap().getName(), "RdBu_r")
-        w.output_path = str(self.folder / "export.h5")
-        w._edited()
         w._save.click()
         surface = self.get_output(w.Outputs.surface_data)
         thickness = self.get_output(w.Outputs.thickness_errors_data)
         self.assertIs(type(surface), Dabam2DSurfaceData)
-        self.assertEqual(surface.dabam, w._profile["dabam"])
+        self.assertEqual(surface.dabam, profile["dabam"])
+        self.assertEqual(surface.surface_data_file, str(self.output / "mirror.h5"))
+        self.assertIsNone(self.get_output(w.Outputs.surface_batch))
         self.assertIs(type(thickness), OasysThicknessErrorsData)
         self.assertEqual(thickness.thickness_error_profile_data_files, [surface.surface_data_file])
         slicer = self.create_widget(OWDabam2DSlice)
@@ -84,53 +87,204 @@ class BrowserTests(WidgetTest):
         np.testing.assert_array_equal(slicer._surface["z"], surface.zz)
         self.send_signal(slicer.Inputs.surface_data, None, widget=slicer)
         self.assertIsNone(slicer._surface)
-        saved = io.read_height_profile(w.output_path, center=False)
-        self.assertEqual(saved["dabam"], w._profile["dabam"])
-        w.output_path = str(self.folder / "replay.h5")
-        w._edited()
+        saved = io.read_height_profile(self.output / "mirror.h5", center=False)
+        self.assertEqual(saved["dabam"], profile["dabam"])
+        replay_folder = self.folder / "replay"
+        replay_folder.mkdir()
+        w.output_path = str(replay_folder / "mirror.h5")
+        w._update_script()
         with patch.object(viz, "plot_height_profile"), patch.object(viz, "show"):
             namespace = {}
             exec(w._script.get_code(), namespace)
-        replay = io.read_height_profile(w.output_path, center=False)
+        replay = io.read_height_profile(replay_folder / "mirror.h5", center=False)
         self.assertEqual(replay["dabam"], saved["dabam"])
         for key, array in zip("xyz", (surface.xx, surface.yy, surface.zz)):
             np.testing.assert_array_equal(saved[key], array)
             np.testing.assert_array_equal(replay[key], array)
             np.testing.assert_array_equal(namespace["profile"][key], array)
         w._table.selectRow(1)
-        self.assertIsNone(w._profile)
-        self.assertIsNone(self.get_output(w.Outputs.surface_data))
-        self.assertIsNone(self.get_output(w.Outputs.thickness_errors_data))
+        self.assertEqual(w._loaded[0][0]["id"], "mirror.h5")
+        self.assertIs(self.get_output(w.Outputs.surface_data), surface)
         w._retrieve.click()
         self.wait()
-        self.assertEqual(w.output_path, str(self.folder / "replay.h5"))
+        self.assertEqual(w._loaded[0][0]["id"], "lens.h5")
+        w.output_path = str(self.folder / "lens.h5")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
             w._save.click()
-        self.assertIsNone(self.get_output(w.Outputs.surface_data))
-        self.assertEqual(io.read_height_profile(w.output_path)["dabam"].OPTIC, "mirror")
+        self.assertIs(self.get_output(w.Outputs.surface_data), surface)
+        self.assertEqual(io.read_height_profile(self.folder / "lens.h5")["dabam"].OPTIC, "lens")
 
     def test_replace_nan_only_on_export(self):
         w = self.widget
         w.retrieve_database()
         self.wait()
         w._table.selectRow(0)
-        w.retrieve_profile()
+        w.retrieve_selected()
         self.wait()
         self.assertFalse(w.fill_nan)
-        w.output_path = str(self.folder / "filled.h5")
         w.controls.fill_nan.click()
         w._save.click()
-        expected = np.nan_to_num(w._profile["z"])
-        self.assertTrue(np.isnan(w._profile["z"][0, 0]))
+        _, profile = w._loaded[0]
+        expected = np.nan_to_num(profile["z"])
+        self.assertTrue(np.isnan(profile["z"][0, 0]))
         np.testing.assert_array_equal(self.get_output(w.Outputs.surface_data).zz, expected)
-        saved = io.read_height_profile(w.output_path, center=False)
+        saved = io.read_height_profile(self.output / "lens.h5", center=False)
         np.testing.assert_array_equal(saved["z"], expected)
-        self.assertEqual(saved["dabam"], w._profile["dabam"])
-        w.output_path = str(self.folder / "replay.h5")
-        w._edited()
+        self.assertEqual(saved["dabam"], profile["dabam"])
+        replay_folder = self.folder / "replay"
+        replay_folder.mkdir()
+        w.output_path = str(replay_folder / "lens.h5")
+        w._update_script()
         with patch.object(viz, "plot_height_profile"), patch.object(viz, "show"):
             exec(w._script.get_code(), {})
-        np.testing.assert_array_equal(io.read_height_profile(w.output_path)["z"], expected)
+        np.testing.assert_array_equal(io.read_height_profile(replay_folder / "lens.h5")["z"], expected)
+
+    def test_batch_selection_preview_overwrite_and_signals(self):
+        source_profile = self.folder / "mirror.h5"
+        (self.folder / "unselected.h5").write_bytes(source_profile.read_bytes())
+        build_catalog(self.folder)
+        w = self.widget
+        w.retrieve_database()
+        self.wait()
+        w._table.sortItems(0, Qt.DescendingOrder)
+        self.assertEqual(w._table.rowCount(), 3)
+        w._table.selectRow(1)
+        w.retrieve_selected()
+        self.wait()
+        w._save.click()
+        single = self.get_output(w.Outputs.surface_data)
+        self.assertEqual(single.surface_data_file, str(self.output / "mirror.h5"))
+
+        model = w._table.selectionModel()
+        model.select(w._table.model().index(2, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
+        w.retrieve_selected()
+        self.wait()
+        self.assertEqual([entry["id"] for entry, _ in w._loaded], ["mirror.h5", "lens.h5"])
+        self.assertIs(self.get_output(w.Outputs.surface_data), single)
+        self.assertIsNone(self.get_output(w.Outputs.surface_batch))
+        w._profiles.setCurrentIndex(1)
+        self.assertIn("Profile: lens.h5", w._metadata.toPlainText())
+        self.assertIn("lens.h5", w._summary.text())
+        check, optic = w._fields["optic"]
+        check.setChecked(True)
+        optic.setCurrentText("lens")
+        w.apply_filters()
+        self.assertEqual(w._table.rowCount(), 1)
+        self.assertEqual(w._profiles.count(), 2)
+
+        lens_path = self.output / "lens.h5"
+        lens_path.write_bytes(b"existing file")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No) as question:
+            w._save.click()
+        question.assert_called_once()
+        self.assertEqual(lens_path.read_bytes(), b"existing file")
+        self.assertIs(self.get_output(w.Outputs.surface_data), single)
+        self.assertIsNone(self.get_output(w.Outputs.surface_batch))
+
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes) as question:
+            w._save.click()
+        question.assert_called_once()
+        self.assertIn("mirror.h5", question.call_args.args[2])
+        self.assertIn("lens.h5", question.call_args.args[2])
+        self.assertEqual(set(self.output.iterdir()), {self.output / "mirror.h5", lens_path})
+        self.assertIsNone(self.get_output(w.Outputs.surface_data))
+        self.assertIsNone(self.get_output(w.Outputs.thickness_errors_data))
+        batch = self.get_output(w.Outputs.surface_batch)
+        self.assertEqual([data.surface_data_file for data in batch],
+                         [str(self.output / "mirror.h5"), str(lens_path)])
+        for data in batch:
+            self.assertIsInstance(data, Dabam2DSurfaceData)
+            saved = io.read_height_profile(data.surface_data_file, center=False)
+            self.assertEqual(data.dabam, saved["dabam"])
+            np.testing.assert_array_equal(data.zz, saved["z"])
+
+        blender = self.create_widget(OWDabam2DProfileBlender)
+        self.send_signal(blender.Inputs.surface_batch, batch, widget=blender)
+        blender._update_script()
+        for data in batch:
+            self.assertIn(repr(data.surface_data_file), blender._script.get_code())
+
+        replay_folder = self.folder / "replay"
+        replay_folder.mkdir()
+        w.output_folder = str(replay_folder)
+        w._update_script()
+        namespace = {}
+        exec(w._script.get_code(), namespace)
+        self.assertEqual(namespace["selected_ids"], ["mirror.h5", "lens.h5"])
+        self.assertEqual({path.name for path in replay_folder.iterdir()}, {"mirror.h5", "lens.h5"})
+
+        w._table.selectRow(0)
+        w.retrieve_selected()
+        self.wait()
+        w.output_path = str(lens_path)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            w._save.click()
+        self.assertIsNone(self.get_output(w.Outputs.surface_batch))
+        self.assertEqual(self.get_output(w.Outputs.surface_data).surface_data_file, str(lens_path))
+
+    def test_canvas_prefers_the_batch_link_to_profile_blender(self):
+        scheme = Scheme()
+        browser = scheme.new_node(WidgetDescription(**OWDabam2DCatalogBrowser.get_widget_description()))
+        blender = scheme.new_node(WidgetDescription(**OWDabam2DProfileBlender.get_widget_description()))
+        slicer = scheme.new_node(WidgetDescription(**OWDabam2DSlice.get_widget_description()))
+
+        batch, surface = scheme.propose_links(browser, blender)
+        self.assertEqual((batch[0].name, batch[1].name), ("Surface Batch", "Surface Batch"))
+        self.assertGreater(batch[2], surface[2])
+        self.assertEqual(scheme.propose_links(browser, slicer)[0][0].name, "Surface Data")
+
+    def test_output_defaults_follow_oasys_working_directory(self):
+        names = ["lens.h5", "mirror.h5", "repeat-1.h5", "repeat-2.h5", "repeat-3.h5"]
+        for name in names[2:]:
+            (self.folder / name).write_bytes((self.folder / "mirror.h5").read_bytes())
+        build_catalog(self.folder)
+        w = self.widget
+        w.output_folder = "."
+        w.setWorkingDirectory(str(self.output))
+        self.assertEqual(w.controls.folder_path.text(), str(self.output))
+        w.show()
+        w.retrieve_database()
+        self.wait()
+        w._table.selectRow(0)
+        self.assertEqual(w._output_label.text(), "File path")
+        self.assertEqual(w.controls.output_path.text(), str(self.output / "lens.h5"))
+        w._table.selectAll()
+        self.assertEqual(w._output_label.text(), "Folder")
+        self.assertEqual(w.controls.folder_path.text(), str(self.output))
+        w.retrieve_selected()
+        self.wait()
+        w._save.click()
+        self.assertEqual([data.surface_data_file for data in self.get_output(w.Outputs.surface_batch)],
+                         [str(self.output / name) for name in names])
+        self.assertIsNone(self.get_output(w.Outputs.surface_data))
+        combo_edge = w._profiles.mapTo(w.controlArea, w._profiles.rect().topRight()).x()
+        retrieve_edge = w._retrieve.mapTo(w.controlArea, w._retrieve.rect().topRight()).x()
+        self.assertEqual(combo_edge, retrieve_edge)
+
+    def test_failed_batch_export_does_not_send_partial_batch(self):
+        w = self.widget
+        w.retrieve_database()
+        self.wait()
+        w._table.selectAll()
+        w.retrieve_selected()
+        self.wait()
+        lens_path = self.output / "lens.h5"
+        lens_path.write_bytes(b"existing file")
+        write = io.write_height_profile
+
+        def fail_second_write(path, *args, **kwargs):
+            if path.name == "mirror.h5":
+                raise OSError("disk full")
+            return write(path, *args, **kwargs)
+
+        with (patch.object(io, "write_height_profile", side_effect=fail_second_write),
+              patch.object(QMessageBox, "question", return_value=QMessageBox.Yes)):
+            w._save.click()
+        self.assertIn("Could not save mirror.h5: disk full", str(self.errors.pop()))
+        self.assertEqual(lens_path.read_bytes(), b"existing file")
+        self.assertEqual(set(self.output.iterdir()), {lens_path})
+        self.assertIsNone(self.get_output(w.Outputs.surface_batch))
+        self.assertIsNone(self.get_output(w.Outputs.surface_data))
 
     def test_bounds_and_reset(self):
         w = self.widget
@@ -200,23 +354,35 @@ class BrowserTests(WidgetTest):
 
     def test_reopen_and_mismatched_profile(self):
         w = self.widget
-        w.output_path = str(self.folder / "custom.h5")
-        w._edited()
         settings = w.settingsHandler.pack_data(w)
         restored = self.create_widget(OWDabam2DCatalogBrowser, stored_settings=settings)
-        self.assertEqual(restored.output_path, w.output_path)
-        self.assertFalse(restored.automatic_name)
+        self.assertEqual(restored.output_folder, str(self.output))
         self.assertTrue(restored._local.isChecked())
         self.assertEqual(restored.catalog_path, self.source)
         self.assertIsNone(restored._watcher)
-        self.assertIsNone(restored._profile)
+        self.assertFalse(restored._loaded)
         w.retrieve_database()
         self.wait()
-        w._table.selectRow(0)
-        w._entry["WIDTH"] = 1.
-        with self.assertRaisesRegex(ValueError, "width"):
-            w._preview(io.read_height_profile(self.folder / w._entry["path"], center=False))
-        self.assertIsNone(w._profile)
+        w._table.selectRow(1)
+        w.retrieve_selected()
+        self.wait()
+        loaded = w._loaded
+        w._table.selectAll()
+        item = w._table.item(1, 0)
+        entry = item.data(Qt.UserRole)
+        entry["WIDTH"] = 1.
+        item.setData(Qt.UserRole, entry)
+        w.retrieve_selected()
+        self.wait(errors=True)
+        self.assertIn("mirror.h5: Profile width", str(self.errors.pop()))
+        self.assertIs(w._loaded, loaded)
+        self.assertEqual(w._profiles.currentText(), "mirror.h5")
+
+    def test_migrates_old_output_path_to_folder(self):
+        w = self.create_widget(OWDabam2DCatalogBrowser, stored_settings={
+            "__version__": 2, "output_path": str(self.output / "old-name.h5"),
+        })
+        self.assertEqual(w.output_folder, str(self.output))
 
     def test_lens_and_mirror_use_file_reader_labels(self):
         w = self.widget
@@ -224,7 +390,7 @@ class BrowserTests(WidgetTest):
         self.wait()
         for row in range(2):
             w._table.selectRow(row)
-            w.retrieve_profile()
+            w.retrieve_selected()
             self.wait()
             self.assertEqual(w._image.getGraphTitle(), "Height [m]")
             for axis, plot in (("X", w._x_slope), ("Y", w._y_slope)):
