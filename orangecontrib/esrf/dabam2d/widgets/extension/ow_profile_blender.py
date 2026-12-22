@@ -137,7 +137,7 @@ class OWDabam2DProfileBlender(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         self._sources.clear()
         for path in self.file_paths:
             self._add_source(Path(path).name, path)
-        for kind, surfaces in (("Batch", self._batch), ("Connected", self._surfaces)):
+        for kind, surfaces in (("Batch", self._batch), ("Connected", self._individual_surfaces())):
             for index, surface in enumerate(surfaces, 1):
                 if surface is None:
                     continue
@@ -168,8 +168,14 @@ class OWDabam2DProfileBlender(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         self._summary.setText(f"{count} surfaces ready to blend" if count else "No surfaces selected")
         self.setStatusMessage("")
 
+    def _individual_surfaces(self):
+        if len(self._batch) == 1:
+            # Catalog Browser sends the same single surface on both outputs.
+            return [surface for surface in self._surfaces if surface is not self._batch[0]]
+        return self._surfaces
+
     def _connected_surfaces(self):
-        return (surface for surface in (*self._batch, *self._surfaces) if surface is not None)
+        return (surface for surface in (*self._batch, *self._individual_surfaces()) if surface is not None)
 
     def _domain(self):
         return ("intersection", "union")[self.range_mode]
@@ -189,7 +195,8 @@ class OWDabam2DProfileBlender(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         self._update_current_tab()
 
     def _update_script(self):
-        problem = blend_script_problem(self.file_paths, self._batch, self._surfaces)
+        individual = self._individual_surfaces()
+        problem = blend_script_problem(self.file_paths, self._batch, individual)
         if problem is not None:
             self._script.set_code(problem)
             return
@@ -199,7 +206,7 @@ class OWDabam2DProfileBlender(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
             self._script.set_code(f"# DABAM2D metadata — {error}\n")
             return
         self._script.set_code(blending_script(
-            self.file_paths, self._batch, self._surfaces,
+            self.file_paths, self._batch, individual,
             domain=self._domain(), output=output_file(self.output_path), dabam=dabam,
         ))
 

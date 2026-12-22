@@ -65,6 +65,7 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     priority = 0.9
     keywords = ["dabam2d", "catalog", "database", "metrology"]
     settings_version = 3
+    _limit_window_width = False
 
     class Outputs:
         surface_data = Output("Surface Data", OasysSurfaceData, default=True, auto_summary=False)
@@ -468,7 +469,7 @@ class OWDabam2DCatalogBrowser(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         ))
         if len(batch) == 1:
             surface, = batch
-            self.Outputs.surface_batch.send(None)
+            self.Outputs.surface_batch.send(batch)
             self.Outputs.surface_data.send(surface)
             self.setStatusMessage("Saved and sent")
         else:
