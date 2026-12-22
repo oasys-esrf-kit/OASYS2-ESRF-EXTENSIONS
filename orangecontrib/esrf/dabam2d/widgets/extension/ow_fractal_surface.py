@@ -6,6 +6,7 @@ from dabam2d import spectral, synthetic, viz
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 
 from orangecontrib.esrf.dabam2d.utils.surface_generator import SurfaceGenerator
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_fractal_fit
 
 
 class OWDabam2DFractalSurface(SurfaceGenerator):
@@ -46,6 +47,7 @@ class OWDabam2DFractalSurface(SurfaceGenerator):
     def _draw_detail(self, surface):
         axes = tuple(self._figure.subplots(2, 1, sharex=True, height_ratios=(2, 1)))
         viz.plot_psd_curve(spectral.psd_radial(surface), show_cumulative=True, ax=axes)
+        return format_fractal_fit(surface)
 
 
 add_widget_parameters_to_module(__name__)
