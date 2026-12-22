@@ -11,6 +11,7 @@ from silx.gui.colors import Colormap
 from dabam2d import io
 from oasys2.canvas.util.canvas_util import add_widget_parameters_to_module
 from oasys2.widget import gui as oasysgui
+from oasys2.widget.util.widget_objects import OasysThicknessErrorsData
 from oasys2.widget.widget import OWWidget
 from orangecontrib.esrf.util.python_script import PythonScript
 
@@ -22,6 +23,11 @@ from orangecontrib.esrf.dabam2d.utils.surface_controls import (
     percentile_limits,
     size_sidebar,
     surface_form,
+)
+from orangecontrib.esrf.dabam2d.utils.surface_export import (
+    batch_destinations,
+    confirm_batch_overwrite,
+    write_surface_batch,
 )
 from orangecontrib.esrf.dabam2d.utils.surface_recipe import (
     Dabam2DSurfaceData,
@@ -43,6 +49,7 @@ class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
 
     class Outputs:
         surface_batch = Output("Surface Batch", list, default=True, auto_summary=False)
+        thickness_errors_data = Output("Thickness Errors Data", OasysThicknessErrorsData, auto_summary=False)
 
     file_paths = Setting([])
     height_scale = Setting(1.0)
@@ -60,6 +67,7 @@ class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
     def __init__(self):
         super().__init__()
         self._batch = []
+        self._thickness_paths = []
         size_sidebar(self)
 
         input_box = oasysgui.widgetBox(self.controlArea, "Input")
@@ -76,6 +84,8 @@ class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
 
         output = oasysgui.widgetBox(self.controlArea, "Output")
         self._load = gui.button(output, self, "Load and Send", callback=self.load_batch, autoDefault=False)
+        self._save_thickness = gui.button(output, self, "Save and Send Thickness Errors",
+                                          callback=self.save_thickness_errors, autoDefault=False)
         self._summary = QLabel(self.controlArea)
         self._summary.setWordWrap(True)
         self.controlArea.layout().addWidget(self._summary)
@@ -120,6 +130,10 @@ class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
         if self._batch:
             self._batch = []
             self.Outputs.surface_batch.send(None)
+        if self._thickness_paths:
+            self._thickness_paths = []
+            self.Outputs.thickness_errors_data.send(None)
+        self._save_thickness.setEnabled(False)
         self._clear_previews()
         self._update_script()
         count = len(self.file_paths)
@@ -140,6 +154,12 @@ class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
             paths, self.axes_scale, self.height_scale, operations,
             center=bool(self.coordinate_origin), initialize=True,
         ))
+        if self._thickness_paths:
+            lines.extend((
+                "", f"thickness_paths = {self._thickness_paths!r}",
+                "for path, profile in zip(thickness_paths, profiles):",
+                '    io.write_height_profile(path, profile, dabam=profile.get("dabam"), overwrite=True)',
+            ))
         lines.append("")
         self._script.set_code("\n".join(lines))
 
@@ -164,14 +184,41 @@ class OWDabam2DBatchLoader(SurfaceControls, Dabam2DWindowGeometry, OWWidget):
                 xx=surface["x"], yy=surface["y"], zz=surface["z"], meta=surface.get("meta"),
                 recipe=SurfaceRecipe(
                     source_path=str(path), axes_scale=self.axes_scale,
-                    height_scale=self.height_scale, operations=recipes, center=center,
+                    height_scale=self.height_scale, operations=recipes, center=center, dabam=surface.get("dabam"),
                 ),
             ))
         if batch:
             self._batch = batch
             self._preview_surface(self._files.currentRow())
+            self._save_thickness.setEnabled(True)
             self.Outputs.surface_batch.send(batch)
             self.setStatusMessage(f"Sent {len(batch)} surfaces")
+
+    def save_thickness_errors(self):
+        if not self._batch:
+            return
+        start = getattr(self, "working_directory", "") or str(Path.cwd())
+        folder = QFileDialog.getExistingDirectory(self, "Save Thickness Error Profiles", start)
+        if not folder:
+            return
+        sources = [Path(surface.recipe.source_path) for surface in self._batch]
+        try:
+            paths = batch_destinations(folder, [f"{source.stem}.h5" for source in sources], sources=sources)
+            replace = confirm_batch_overwrite(self, paths)
+            if replace is None:
+                return
+            profiles = [{"x": surface.xx, "y": surface.yy, "z": surface.zz, "dabam": surface.dabam}
+                        for surface in self._batch]
+            write_surface_batch(profiles, paths, replace=replace)
+        except (OSError, ValueError, TypeError) as error:
+            self._show_error(error)
+            return
+        self._thickness_paths = [str(path) for path in paths]
+        self.Outputs.thickness_errors_data.send(OasysThicknessErrorsData(
+            thickness_error_profile_data_files=list(self._thickness_paths),
+        ))
+        self._update_script()
+        self.setStatusMessage(f"Saved and sent {len(paths)} thickness profiles")
 
     def _preview_surface(self, row):
         self._remove.setEnabled(row >= 0)

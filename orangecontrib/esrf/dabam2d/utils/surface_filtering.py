@@ -6,7 +6,11 @@ from dabam2d import spectral
 from dabam2d.processing import filter_surface
 
 from orangecontrib.esrf.dabam2d.utils.surface_recipe import metadata_script, surface_write_line
-from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_height_statistics, height_statistics
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import (
+    format_fractal_fit,
+    format_height_statistics,
+    height_statistics,
+)
 
 FILTER_MODES = ("lowpass", "highpass")
 SURFACE_LABELS = ("Profile", "Low-Pass", "High-Pass")
@@ -67,13 +71,16 @@ def calculate_filter(surface, arguments):
         and high-pass. The height statistics are in nanometres.
     summary : str
         Formatted height statistics for the input surface.
+    spectrum_summary : str
+        Formatted fractal fit readout for the input surface.
     """
     lowpass, highpass = filter_surfaces(surface, arguments)
     surfaces = (surface, lowpass, highpass)
     spectra = tuple(spectral.psd_radial(result) for result in surfaces)
     statistics = tuple(height_statistics(result["z"]) for result in surfaces)
     summary = format_height_statistics(surface["z"])
-    return lowpass, highpass, spectra, statistics, summary
+    spectrum_summary = format_fractal_fit(surface)
+    return lowpass, highpass, spectra, statistics, summary, spectrum_summary
 
 
 def filtering_script(source, arguments, selected, output, fill_nan, *, dabam=None, center=True):

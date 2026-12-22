@@ -2,6 +2,7 @@ from AnyQt.QtCore import QSize, Qt
 from AnyQt.QtWidgets import QApplication, QLayout
 from orangewidget.tests.base import WidgetTest
 
+from orangecontrib.esrf.dabam2d.widgets.extension.ow_catalog_browser import OWDabam2DCatalogBrowser
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_file_reader import OWDabam2DSurfaceFileReader
 
 
@@ -9,6 +10,25 @@ class WindowGeometryTests(WidgetTest):
     def show_reader(self, reader):
         reader.show()
         QApplication.processEvents()
+
+    def test_catalog_browser_can_grow_horizontally(self):
+        browser = self.create_widget(OWDabam2DCatalogBrowser)
+        available = browser.screen().availableGeometry()
+        opening_size = QSize(
+            min(round(available.width() * 0.98), 1320),
+            min(round(available.height() * 0.95), 720),
+        )
+        self.assertEqual(browser.size(), opening_size)
+
+        browser.resize(opening_size + QSize(100, 100))
+        self.assertEqual(browser.size(), opening_size + QSize(100, 0))
+
+        browser.layout().setSizeConstraint(QLayout.SetNoConstraint)
+        browser.setMinimumSize(0, 0)
+        browser.resize(100, 100)
+        restored = self.create_widget(OWDabam2DCatalogBrowser)
+        self.assertTrue(restored.restoreGeometryAndLayoutState(browser.saveGeometryAndLayoutState()))
+        self.assertEqual(restored.size(), opening_size)
 
     def test_open_at_cap_and_restore_smaller_window(self):
         reader = self.create_widget(OWDabam2DSurfaceFileReader)

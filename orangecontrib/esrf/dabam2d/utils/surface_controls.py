@@ -229,7 +229,7 @@ class SurfaceControls:
             vmin, vmax = percentile_limits(z)
             colors = {"cmap": "viridis", "vmin": vmin, "vmax": vmax}
             if min(z.shape) > 1:
-                axis.plot_surface(xx, yy, z, **colors)
+                axis.plot_surface(xx, yy, z, **colors, rcount=100, ccount=100)
             else:
                 axis.scatter(xx.ravel(), yy.ravel(), z.ravel(), c=z.ravel(), **colors)
             axis.set(xlabel="X [m]", ylabel="Y [m]", zlabel="Height [m]")

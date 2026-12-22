@@ -9,6 +9,7 @@ from orangewidget.tests.base import WidgetTest
 from dabam2d import io
 from oasys2.widget.util.widget_objects import OasysThicknessErrorsData
 from orangecontrib.esrf.dabam2d.utils.surface_recipe import Dabam2DSurfaceData, SurfaceRecipe
+from orangecontrib.esrf.dabam2d.utils.surface_statistics import format_fractal_fit
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_profile_blender import OWDabam2DProfileBlender
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_file_reader import OWDabam2DSurfaceFileReader
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_filtering import OWDabam2DSurfaceFiltering
@@ -49,9 +50,16 @@ class SurfaceOutputTests(WidgetTest):
                     else:
                         compute = "start"
                         self.process_events(until=lambda: not calculation.running)
+                    if cls is OWDabam2DSurfaceFiltering:
+                        expected = format_fractal_fit(dict(x=original.xx, y=original.yy, z=original.zz))
+                        self.assertIn("PSD slope", expected)
+                        self.assertEqual(widget._spectrum_summary.text(), expected)
+                        self.assertNotIn("fit_fractal_surface", widget._script.get_code())
                     with patch.object(calculation, compute, side_effect=AssertionError("Save called the calculation")):
                         self.check_outputs(widget, path)
                     self.send_signal(widget.Inputs.surface_data, None, widget=widget)
+                    if cls is OWDabam2DSurfaceFiltering:
+                        self.assertEqual(widget._spectrum_summary.text(), "")
 
     def check_outputs(self, widget, path):
         widget.output_path = str(path)

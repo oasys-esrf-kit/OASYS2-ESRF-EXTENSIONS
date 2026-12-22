@@ -147,6 +147,9 @@ class OWDabam2DSurfaceFiltering(SurfaceAnalysisInput, Dabam2DWindowGeometry, OWW
         self._figure = Figure(layout="constrained")
         self._canvas = FigureCanvasQTAgg(self._figure)
         spectrum_tab.layout().addWidget(self._canvas)
+        self._spectrum_summary = QLabel()
+        self._spectrum_summary.setWordWrap(True)
+        spectrum_tab.layout().addWidget(self._spectrum_summary)
 
         results_tab = oasysgui.createTabPage(self._tabs, "Results")
         self._results = QPlainTextEdit()
@@ -183,6 +186,8 @@ class OWDabam2DSurfaceFiltering(SurfaceAnalysisInput, Dabam2DWindowGeometry, OWW
             plot.clear()
             plot.setGraphTitle("")
         self._figure.clear()
+        self._spectrum_summary.clear()
+        self._spectrum_summary.hide()
         self._canvas.draw_idle()
         self._results.clear()
         self._summary.setText("Ready to filter" if self._surface is not None else "No surface connected")
@@ -237,7 +242,7 @@ class OWDabam2DSurfaceFiltering(SurfaceAnalysisInput, Dabam2DWindowGeometry, OWW
         if future is None:
             return
         try:
-            lowpass, highpass, spectra, statistics, summary = future.result()
+            lowpass, highpass, spectra, statistics, summary, spectrum_summary = future.result()
             for plot, surface, label in zip(self._maps[1:], (lowpass, highpass), SURFACE_LABELS[1:]):
                 draw_height_map(plot, surface, label)
             self._figure.clear()
@@ -246,6 +251,8 @@ class OWDabam2DSurfaceFiltering(SurfaceAnalysisInput, Dabam2DWindowGeometry, OWW
                 viz.plot_psd_curve(spectrum, show_cumulative=True, ax=axes, label=label, color=color)
             axes[0].legend()
             self._canvas.draw_idle()
+            self._spectrum_summary.setText(spectrum_summary)
+            self._spectrum_summary.show()
             self._show_results(statistics, summary)
             self._filtered = lowpass, highpass
             self._tabs.setCurrentIndex(1)

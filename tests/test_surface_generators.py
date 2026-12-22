@@ -62,6 +62,21 @@ class SurfaceGeneratorTests(WidgetTest):
             np.testing.assert_array_equal(ns["surface"][key], widget._surface[key])
 
     @patch.object(QMessageBox, "critical", side_effect=AssertionError("Unexpected widget error"))
+    def test_fractal_spectrum_readout_refreshes_and_clears(self, critical):
+        widget = self.make_generator(OWDabam2DFractalSurface, output_path="", rolloff=0)
+        widget.generate()
+        self.assertIn("RMS 2 nm · PSD slope", widget._detail_summary.text())
+        self.assertIn("Roll-off unresolved", widget._detail_summary.text())
+        self.assertNotIn("fit_fractal_surface", widget._script.get_code())
+
+        widget.rms_nm = 0
+        widget._changed()
+        self.assertEqual(widget._detail_summary.text(), "")
+        widget.generate()
+        self.assertEqual(widget._detail_summary.text(), "Full-profile fit unavailable")
+        self.assertIsNotNone(widget._surface)
+
+    @patch.object(QMessageBox, "critical", side_effect=AssertionError("Unexpected widget error"))
     def test_explicit_zernike_and_reopen(self, critical):
         widget = self.make_generator(OWDabam2DPolynomialSurface, basis=2, generation=1,
                                      modes_text="4, 6", coefficients_text="20, -3", output_path="")

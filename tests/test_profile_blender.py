@@ -3,10 +3,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
+from AnyQt.QtWidgets import QFileDialog, QMessageBox
 from orangewidget.tests.base import WidgetTest
 
 from dabam2d import io, viz
-from oasys2.widget.util.widget_objects import OasysSurfaceData
+from dabam2d.metadata import DabamMetadata
+from oasys2.widget.util.widget_objects import OasysSurfaceData, OasysThicknessErrorsData
+from oasys2.widget.util.widget_util import read_surface_file
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_batch_loader import OWDabam2DBatchLoader
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_profile_blender import OWDabam2DProfileBlender
 from orangecontrib.esrf.dabam2d.widgets.extension.ow_surface_file_reader import OWDabam2DSurfaceFileReader
@@ -214,6 +217,62 @@ class ProfileBlenderTests(WidgetTest):
                 )
                 self.assertEqual(plot.getActiveImage().getColormap().getName(), "RdBu_r")
             np.testing.assert_allclose(loader._x_slope.getActiveImage().getData(), expected)
+
+    def test_batch_loader_saves_processed_thickness_files(self):
+        loader = self.create_widget(OWDabam2DBatchLoader)
+        x, y = 10. + np.arange(4.), 20. + np.arange(3.)
+        z = x + 3 * y[:, None]
+        metadata = DabamMetadata(OPTIC="lens", DATA_ORIGIN="experimental")
+        for name, scale in (("second.h5", 2), ("first.h5", 1)):
+            io.write_height_profile(self.directory / name, {"x": x, "y": y, "z": scale * z}, dabam=metadata)
+        loader.file_paths = [str(self.directory / name) for name in ("second.h5", "first.h5")]
+        loader.height_scale = 2.
+        loader.coordinate_origin = 1
+        loader.flip_x = True
+        loader.setWorkingDirectory(str(self.directory))
+        loader._refresh_files()
+        self.assertFalse(loader._save_thickness.isEnabled())
+        loader._load.click()
+        batch = self.get_output(loader.Outputs.surface_batch, widget=loader)
+        self.assertIsNone(self.get_output(loader.Outputs.thickness_errors_data, widget=loader))
+
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.directory)),
+              patch.object(loader, "_show_error") as error):
+            loader._save_thickness.click()
+        self.assertIn("preserve the upstream input", str(error.call_args.args[0]))
+        np.testing.assert_array_equal(read_surface_file(loader.file_paths[0])[2], 2 * z)
+        self.assertIsNone(self.get_output(loader.Outputs.thickness_errors_data, widget=loader))
+
+        folder = self.directory / "thickness"
+        folder.mkdir()
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)) as dialog:
+            loader._save_thickness.click()
+        self.assertEqual(dialog.call_args.args[2], str(self.directory))
+        signal = self.get_output(loader.Outputs.thickness_errors_data, widget=loader)
+        self.assertIsInstance(signal, OasysThicknessErrorsData)
+        paths = [str(folder / name) for name in ("second.h5", "first.h5")]
+        self.assertEqual(signal.thickness_error_profile_data_files, paths)
+        self.assertIs(self.get_output(loader.Outputs.surface_batch, widget=loader), batch)
+        for path, surface in zip(paths, batch, strict=True):
+            for actual, expected in zip(read_surface_file(path), (surface.xx, surface.yy, surface.zz), strict=True):
+                np.testing.assert_array_equal(actual, expected)
+            self.assertEqual(io.read_height_profile(path)["dabam"], metadata)
+
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)),
+              patch.object(QMessageBox, "question", return_value=QMessageBox.No) as question):
+            loader._save_thickness.click()
+        question.assert_called_once()
+        self.assertIs(self.get_output(loader.Outputs.thickness_errors_data, widget=loader), signal)
+
+        for path in paths:
+            Path(path).unlink()
+        exec(loader._script.get_code(), {})
+        for path, surface in zip(paths, batch, strict=True):
+            np.testing.assert_array_equal(read_surface_file(path)[2], surface.zz)
+
+        loader._adjustments_changed()
+        self.assertFalse(loader._save_thickness.isEnabled())
+        self.assertIsNone(self.get_output(loader.Outputs.thickness_errors_data, widget=loader))
 
     def test_batch_failure_does_not_send_partial_results(self):
         loader = self.create_widget(OWDabam2DBatchLoader)

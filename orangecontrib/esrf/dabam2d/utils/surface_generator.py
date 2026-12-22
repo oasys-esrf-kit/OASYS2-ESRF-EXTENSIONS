@@ -75,6 +75,9 @@ class SurfaceGenerator(SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencla
         self._figure = Figure(layout="constrained")
         self._canvas = FigureCanvasQTAgg(self._figure)
         detail.layout().addWidget(self._canvas)
+        self._detail_summary = QLabel()
+        self._detail_summary.setWordWrap(True)
+        detail.layout().addWidget(self._detail_summary)
         script = oasysgui.createTabPage(self._tabs, "Python Script")
         self._script = PythonScript()
         self._editor.changed.connect(self._update_script)
@@ -101,6 +104,8 @@ class SurfaceGenerator(SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencla
             plot.clear()
             plot.setGraphTitle("")
         self._figure.clear()
+        self._detail_summary.clear()
+        self._detail_summary.hide()
         self._canvas.draw_idle()
         self._update_script()
 
@@ -113,7 +118,9 @@ class SurfaceGenerator(SurfaceControls, Dabam2DWindowGeometry, OWWidget, opencla
             draw_surface_map(self._image, surface["x"], surface["y"], z, "Height [m]",
                            colormap=Colormap(name="viridis", vmin=vmin, vmax=vmax))
             self._draw_slopes(surface)
-            self._draw_detail(surface)
+            detail_summary = self._draw_detail(surface)
+            self._detail_summary.setText(detail_summary or "")
+            self._detail_summary.setVisible(bool(detail_summary))
             self._canvas.draw_idle()
             self._summary.setText(format_height_statistics(z))
             self._surface = surface
